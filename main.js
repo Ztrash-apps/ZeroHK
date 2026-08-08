@@ -1,14 +1,18 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
 const { spawn, spawnSync } = require('child_process');
+const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
 const { buildProfileAhk, profileOutputPath, parseProfileAhk } = require('./ahk-generator');
+const { createUpdaterController } = require('./updater');
 
-const DATA_DIR = path.join(__dirname, 'data');
+const WRITABLE_DIR = app.isPackaged ? app.getPath('userData') : __dirname;
+const DATA_DIR = path.join(WRITABLE_DIR, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'profiles.json');
-const GENERATED_DIR = path.join(__dirname, 'generated');
+const GENERATED_DIR = path.join(WRITABLE_DIR, 'generated');
 const runningProfiles = new Map();
 let mainWindow;
+let updaterController;
 
 function ensureData() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -24,6 +28,12 @@ function findAutoHotkey() {
     'C:\\Program Files\\AutoHotkey\\AutoHotkey.exe'
   ].filter(Boolean);
   return candidates.find(candidate => fs.existsSync(candidate));
+}
+
+function controlScriptPath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'app.asar.unpacked', 'ahk-control.ahk')
+    : path.join(__dirname, 'ahk-control.ahk');
 }
 
 function notifyRuntime(profileId, state) {
@@ -84,11 +94,25 @@ function createWindow() {
 app.setName('ZeroHK');
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
+  app.setAppUserModelId('com.ztrash.zerohk');
   ensureData();
   createWindow();
+  updaterController = createUpdaterController({
+    app,
+    autoUpdater,
+    send: updateState => {
+      if (!mainWindow?.isDestroyed()) mainWindow.webContents.send('update:status', updateState);
+    }
+  });
+  updaterController.startAutomaticChecks();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+
+ipcMain.handle('update:get-state', async () => updaterController?.getState() || { status: 'starting', version: app.getVersion(), progress: 0 });
+ipcMain.handle('update:check', async () => updaterController.check());
+ipcMain.handle('update:download', async () => updaterController.download());
+ipcMain.handle('update:install', async () => updaterController.install());
 
 ipcMain.handle('profiles:load', async () => {
   ensureData();
@@ -159,7 +183,7 @@ ipcMain.handle('ahk:toggle-pause', async (_event, profileId) => {
   const runtime = runningProfiles.get(profileId);
   if (!runtime) throw new Error('Este perfil no está iniciado.');
   const executable = findAutoHotkey();
-  const result = spawnSync(executable, [path.join(__dirname, 'ahk-control.ahk'), String(runtime.child.pid), 'pause'], { windowsHide: true });
+  const result = spawnSync(executable, [controlScriptPath(), String(runtime.child.pid), 'pause'], { windowsHide: true });
   if (result.status !== 0) throw new Error('AutoHotkey no respondió al cambio de pausa.');
   runtime.paused = !runtime.paused;
   const state = runtime.paused ? 'paused' : 'running';
@@ -171,7 +195,7 @@ ipcMain.handle('ahk:stop', async (_event, profileId) => {
   const runtime = runningProfiles.get(profileId);
   if (!runtime) return { state: 'stopped' };
   const executable = findAutoHotkey();
-  const result = spawnSync(executable, [path.join(__dirname, 'ahk-control.ahk'), String(runtime.child.pid), 'exit'], { windowsHide: true });
+  const result = spawnSync(executable, [controlScriptPath(), String(runtime.child.pid), 'exit'], { windowsHide: true });
   if (result.status !== 0 && !runtime.child.killed) runtime.child.kill();
   runningProfiles.delete(profileId);
   notifyRuntime(profileId, 'stopped');

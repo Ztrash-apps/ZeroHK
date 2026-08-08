@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles-keyboard.css">
   <link rel="stylesheet" href="styles-keyboard-controls.css">
   <link rel="stylesheet" href="styles-selects.css">
+  <link rel="stylesheet" href="styles-update.css">
 </head>
 <body>
   <div class="app-shell">
@@ -19,6 +20,11 @@
       <button id="newProfileBtn" class="button primary wide">＋ Nuevo perfil</button>
       <button id="importBtn" class="button wide import-button">⇩ Importar archivo</button>
       <div id="profilesList" class="profiles-list"></div>
+      <section id="updateCard" class="update-card" data-status="starting">
+        <div class="update-heading"><span class="update-icon">↻</span><div><strong id="updateTitle">Actualizaciones</strong><small id="updateDetail">Preparando actualizador…</small></div></div>
+        <div id="updateProgress" class="update-progress hidden"><span id="updateProgressBar"></span></div>
+        <button id="updateActionBtn" class="button wide" disabled>Esperá…</button>
+      </section>
       <div class="sidebar-footer"><span class="status-dot"></span><div><strong>Guardado local</strong><small>Todo queda en tu PC</small></div></div>
     </aside>
 

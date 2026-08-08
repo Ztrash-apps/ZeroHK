@@ -2,12 +2,69 @@
   "name": "zerohk",
   "version": "0.2.0",
   "description": "Editor visual para crear, importar y controlar perfiles AutoHotkey",
+  "author": "Ztrash-apps",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ztrash-apps/ZeroHK.git"
+  },
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-isolation=none"
+    "test": "node --test --test-isolation=none",
+    "dist": "electron-builder --win nsis --publish never",
+    "release": "electron-builder --win nsis --publish always"
   },
   "devDependencies": {
-    "electron": "^43.3.0"
+    "electron": "^43.3.0",
+    "electron-builder": "^26.15.3"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.9"
+  },
+  "build": {
+    "appId": "com.ztrash.zerohk",
+    "productName": "ZeroHK",
+    "asar": true,
+    "asarUnpack": [
+      "ahk-control.ahk"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "**/*",
+      "!data/**",
+      "!generated/**",
+      "!dist/**",
+      "!tests/**",
+      "!.git/**",
+      "!.github/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "ZeroHK-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "ZeroHK",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Ztrash-apps",
+        "repo": "ZeroHK",
+        "releaseType": "release"
+      }
+    ]
   }
 }

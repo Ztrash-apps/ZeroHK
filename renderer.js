@@ -9,6 +9,7 @@ let capturedHotkey = null;
 let hotkeyReceiver = null;
 const visualModifiers = { ctrl: false, alt: false, shift: false, win: false, altgr: false };
 let buttonSearchQuery = '';
+let updateState = { status: 'starting', version: '0.2.0', progress: 0 };
 const $ = id => document.getElementById(id);
 
 function newId() { return crypto.randomUUID(); }
@@ -41,9 +42,34 @@ async function load() {
     renderProfiles();
     if (state.profiles.length) selectProfile(state.profiles[0].id);
     updateShell();
+    updateState = await window.api.getUpdateState();
+    renderUpdateState();
   } catch (error) {
     showToast(error.message || 'No se pudieron cargar los perfiles.', 'error');
   }
+}
+
+function renderUpdateState() {
+  const status = updateState.status || 'idle';
+  const version = updateState.version || '';
+  const available = updateState.availableVersion || '';
+  const progress = Math.round(updateState.progress || 0);
+  const content = {
+    starting: ['Actualizaciones', 'Preparando actualizador…', 'Esperá…', true],
+    development: [`ZeroHK v${version}`, 'Las actualizaciones funcionan en la versión instalada.', 'Modo desarrollo', true],
+    idle: [`ZeroHK v${version}`, 'Buscá una versión nueva en GitHub.', 'Buscar actualización', false],
+    checking: ['Buscando actualización', 'Consultando Ztrash-apps/ZeroHK…', 'Buscando…', true],
+    current: [`ZeroHK v${version}`, 'Tenés la versión más reciente.', 'Buscar nuevamente', false],
+    available: [`Nueva versión v${available}`, 'Disponible en GitHub Releases.', 'Descargar actualización', false],
+    downloading: [`Descargando v${available}`, `${progress}% completado`, `Descargando ${progress}%`, true],
+    downloaded: [`Versión v${available} lista`, 'Reiniciá para terminar la instalación.', 'Reiniciar e instalar', false],
+    error: ['No se pudo actualizar', updateState.error || 'Revisá tu conexión e intentá nuevamente.', 'Reintentar', false]
+  }[status] || [`ZeroHK v${version}`, 'Estado del actualizador desconocido.', 'Buscar actualización', false];
+  $('updateCard').dataset.status = status;
+  $('updateTitle').textContent = content[0]; $('updateDetail').textContent = content[1];
+  $('updateActionBtn').textContent = content[2]; $('updateActionBtn').disabled = content[3];
+  $('updateProgress').classList.toggle('hidden', status !== 'downloading');
+  $('updateProgressBar').style.width = `${progress}%`;
 }
 
 function updateShell() {
@@ -375,6 +401,19 @@ window.api.onAhkStatus(({ profileId, state: nextState }) => {
   runtimeStates.set(profileId, nextState);
   if (profileId === selectedProfileId) renderRuntime();
 });
+window.api.onUpdateStatus(nextState => { updateState = nextState; renderUpdateState(); });
+$('updateActionBtn').onclick = async () => {
+  const status = updateState.status;
+  $('updateActionBtn').disabled = true;
+  try {
+    if (status === 'available') await window.api.downloadUpdate();
+    else if (status === 'downloaded') await window.api.installUpdate();
+    else await window.api.checkForUpdates();
+  } catch (error) {
+    updateState = { ...updateState, status: 'error', error: error.message || 'No se pudo completar la actualización.' };
+    renderUpdateState();
+  }
+};
 $('deleteProfileBtn').onclick = () => $('confirmDialog').classList.remove('hidden');
 $('cancelDeleteBtn').onclick = () => $('confirmDialog').classList.add('hidden');
 $('confirmDeleteBtn').onclick = async () => {

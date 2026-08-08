@@ -9,5 +9,10 @@ contextBridge.exposeInMainWorld('api', {
   startAhk: profile => ipcRenderer.invoke('ahk:start', profile),
   togglePauseAhk: profileId => ipcRenderer.invoke('ahk:toggle-pause', profileId),
   stopAhk: profileId => ipcRenderer.invoke('ahk:stop', profileId),
-  onAhkStatus: callback => ipcRenderer.on('ahk:status', (_event, value) => callback(value))
+  onAhkStatus: callback => ipcRenderer.on('ahk:status', (_event, value) => callback(value)),
+  getUpdateState: () => ipcRenderer.invoke('update:get-state'),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: () => ipcRenderer.invoke('update:download'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdateStatus: callback => ipcRenderer.on('update:status', (_event, value) => callback(value))
 });

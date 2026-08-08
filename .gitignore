@@ -4,6 +4,7 @@ node_modules/
 # Datos personales y archivos generados por ZeroHK
 data/
 generated/
+dist/
 
 # Registros y archivos temporales
 *.log
