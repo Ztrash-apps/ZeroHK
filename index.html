@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es" data-theme="eva-01">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#09060f">
+  <title>ZeroHK</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles-runtime.css">
+  <link rel="stylesheet" href="styles-keyboard.css">
+  <link rel="stylesheet" href="styles-keyboard-controls.css">
+  <link rel="stylesheet" href="styles-selects.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">Z</span><div><strong>ZeroHK</strong><small>AHK Studio</small></div></div>
+      <div class="sidebar-heading"><span>PERFILES</span><span id="profileCount" class="count">0</span></div>
+      <button id="newProfileBtn" class="button primary wide">＋ Nuevo perfil</button>
+      <button id="importBtn" class="button wide import-button">⇩ Importar archivo</button>
+      <div id="profilesList" class="profiles-list"></div>
+      <div class="sidebar-footer"><span class="status-dot"></span><div><strong>Guardado local</strong><small>Todo queda en tu PC</small></div></div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div><span class="eyebrow">EDITOR DE AUTOMATIZACIONES</span><h1 id="pageTitle">Tus barras AHK</h1></div>
+        <div class="top-actions">
+          <label class="theme-control"><span>Tema</span><select id="themeSelect" aria-label="Tema visual">
+            <option value="eva-01">EVA-01 · Violeta</option><option value="eva-00">EVA-00 · Ámbar</option>
+            <option value="eva-02">EVA-02 · Carmesí</option><option value="eva-05">EVA-05 · Militar</option>
+            <option value="eva-13">EVA-13 · Índigo</option><option value="rei">Rei · Azul hielo</option>
+          </select></label>
+          <button id="saveBtn" class="button" disabled>Guardar</button>
+          <button id="exportBtn" class="button" disabled>Generar AHK</button>
+          <button id="startBtn" class="button primary" disabled>▶ Iniciar AHK</button>
+        </div>
+      </header>
+
+      <section id="emptyState" class="empty-state">
+        <div class="empty-icon">⌨</div><span class="eyebrow">EMPEZÁ EN SEGUNDOS</span>
+        <h2>Creá tu primera barra</h2><p>Organizá mensajes frecuentes, asigná atajos y generá un archivo listo para AutoHotkey v2.</p>
+        <button id="emptyCreateBtn" class="button primary">＋ Crear perfil</button>
+      </section>
+
+      <section id="editor" class="editor hidden">
+        <div class="profile-header panel">
+          <div class="field grow"><label for="profileName">Nombre del perfil</label><input id="profileName" placeholder="Ej: Bonos y promociones" maxlength="80"></div>
+          <div class="profile-metrics"><div><strong id="buttonCount">0</strong><span>acciones</span></div><div><strong id="shortcutCount">0</strong><span>atajos</span></div></div>
+          <button id="deleteProfileBtn" class="icon-button danger" title="Eliminar perfil" aria-label="Eliminar perfil">Eliminar</button>
+        </div>
+
+        <div id="runtimeBar" class="runtime-bar panel" data-state="stopped">
+          <div class="runtime-status"><span class="runtime-dot"></span><div><strong id="runtimeTitle">AHK detenido</strong><small id="runtimeDetail">Generá e iniciá este perfil cuando esté listo.</small></div></div>
+          <div class="runtime-actions"><button id="pauseBtn" class="button" disabled>⏸ Pausar</button><button id="stopBtn" class="button danger" disabled>■ Cerrar AHK</button></div>
+        </div>
+
+        <div class="editor-grid">
+          <section class="panel actions-panel">
+            <div class="section-title"><div><span class="eyebrow">CONTENIDO</span><h2>Botones de la barra</h2><p>Cada botón se activa con su propio atajo.</p></div><div class="section-actions"><button id="toggleSearchBtn" class="button" title="Buscar botones">⌕ Buscar</button><button id="addButtonBtn" class="button">＋ Agregar botón</button></div></div>
+            <div id="buttonSearchBar" class="button-search-bar hidden"><span>⌕</span><input id="buttonSearchInput" type="search" placeholder="Buscar por nombre, atajo, acción o mensaje…" autocomplete="off"><button id="clearButtonSearch" class="icon-button" title="Limpiar búsqueda">✕</button></div>
+            <div id="buttonsList" class="buttons-list"></div>
+          </section>
+          <aside class="panel preview-panel">
+            <div class="section-title"><div><span class="eyebrow">VISTA PREVIA</span><h2>Tu barra</h2></div></div>
+            <div id="preview" class="preview"></div>
+            <div class="tip"><strong>¿Cómo se usa?</strong><p>Guardá, generá el AHK y abrilo con AutoHotkey v2. Luego usá los atajos desde cualquier aplicación.</p></div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <div id="confirmDialog" class="dialog-backdrop hidden"><div class="dialog panel"><h2>¿Eliminar este perfil?</h2><p>Esta acción elimina el perfil guardado y no se puede deshacer.</p><div><button id="cancelDeleteBtn" class="button">Cancelar</button><button id="confirmDeleteBtn" class="button danger">Sí, eliminar</button></div></div></div>
+  <div id="hotkeyDialog" class="dialog-backdrop hidden">
+    <div class="keyboard-dialog panel" role="dialog" aria-modal="true" aria-labelledby="hotkeyTitle">
+      <div class="keyboard-heading"><div><span class="eyebrow">CAPTURA DE ATAJO</span><h2 id="hotkeyTitle">Pulsá una tecla o combinación</h2><p>Mantené Ctrl, Alt, Mayús, Alt Gr o Windows y pulsá la tecla final. También podés usar el teclado visual español.</p></div><button id="closeHotkeyBtn" class="icon-button" aria-label="Cerrar">✕</button></div>
+      <div id="hotkeyResult" class="hotkey-result"><span>Esperando combinación…</span><strong>—</strong><code>AHK: —</code></div>
+      <div id="spanishKeyboard" class="spanish-keyboard" aria-label="Teclado completo español"></div>
+      <div class="mouse-capture-section">
+        <div class="mouse-section-heading"><span class="eyebrow">CAPTURA DE MOUSE</span><h3>Usá cualquier botón disponible</h3><p>Incluye clics, rueda y botones laterales reconocidos por Windows. Los botones extra asignados como teclas también se detectan.</p></div>
+        <div id="mouseCapturePad" class="mouse-capture-pad" tabindex="0"><span class="mouse-illustration">◉</span><strong>Mové el cursor aquí y pulsá el botón</strong><small>Clic izquierdo, derecho, central, laterales X1/X2 o rueda en cualquier dirección</small></div>
+      </div>
+      <div class="keyboard-footer"><small>Los modificadores del teclado visual quedan seleccionados hasta elegir una tecla.</small><div><button id="cancelHotkeyBtn" class="button">Cancelar</button><button id="acceptHotkeyBtn" class="button primary" disabled>Usar este atajo</button></div></div>
+    </div>
+  </div>
+  <script src="hotkey-capture.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

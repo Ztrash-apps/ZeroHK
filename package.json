@@ -1,0 +1,13 @@
+{
+  "name": "zerohk",
+  "version": "0.2.0",
+  "description": "Editor visual para crear, importar y controlar perfiles AutoHotkey",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test --test-isolation=none"
+  },
+  "devDependencies": {
+    "electron": "^43.3.0"
+  }
+}

@@ -1,0 +1,179 @@
+const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const { spawn, spawnSync } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const { buildProfileAhk, profileOutputPath, parseProfileAhk } = require('./ahk-generator');
+
+const DATA_DIR = path.join(__dirname, 'data');
+const DATA_FILE = path.join(DATA_DIR, 'profiles.json');
+const GENERATED_DIR = path.join(__dirname, 'generated');
+const runningProfiles = new Map();
+let mainWindow;
+
+function ensureData() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(GENERATED_DIR, { recursive: true });
+  if (!fs.existsSync(DATA_FILE)) fs.writeFileSync(DATA_FILE, JSON.stringify({ profiles: [] }, null, 2), 'utf8');
+}
+
+function findAutoHotkey() {
+  const candidates = [
+    process.env.AUTOHOTKEY_EXE,
+    'C:\\Program Files\\AutoHotkey\\v2\\AutoHotkey64.exe',
+    'C:\\Program Files\\AutoHotkey\\v2\\AutoHotkey32.exe',
+    'C:\\Program Files\\AutoHotkey\\AutoHotkey.exe'
+  ].filter(Boolean);
+  return candidates.find(candidate => fs.existsSync(candidate));
+}
+
+function notifyRuntime(profileId, state) {
+  if (!mainWindow?.isDestroyed()) mainWindow.webContents.send('ahk:status', { profileId, state });
+}
+
+function writeProfile(profile) {
+  ensureData();
+  if (!profile || !Array.isArray(profile.buttons)) throw new Error('El perfil no es válido.');
+  const outPath = profileOutputPath(GENERATED_DIR, profile);
+  fs.writeFileSync(outPath, buildProfileAhk(profile), 'utf8');
+  return outPath;
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 1040,
+    minHeight: 680,
+    show: false,
+    autoHideMenuBar: true,
+    title: 'ZeroHK',
+    backgroundColor: '#09060f',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: false,
+      navigateOnDragDrop: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false
+    }
+  });
+  mainWindow.setMenu(null);
+  mainWindow.setMenuBarVisibility(false);
+
+  const contents = mainWindow.webContents;
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', event => event.preventDefault());
+  contents.on('will-attach-webview', event => event.preventDefault());
+  contents.on('context-menu', event => event.preventDefault());
+  contents.on('devtools-opened', () => contents.closeDevTools());
+  contents.on('page-title-updated', event => {
+    event.preventDefault();
+    if (!mainWindow.isDestroyed()) mainWindow.setTitle('ZeroHK');
+  });
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow.isDestroyed()) return;
+    mainWindow.maximize();
+    mainWindow.show();
+  });
+  mainWindow.loadFile('index.html');
+}
+
+app.setName('ZeroHK');
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  ensureData();
+  createWindow();
+  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+
+ipcMain.handle('profiles:load', async () => {
+  ensureData();
+  try { const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); return data && Array.isArray(data.profiles) ? data : { profiles: [] }; }
+  catch (error) { throw new Error(`No se pudieron cargar los perfiles: ${error.message}`); }
+});
+
+ipcMain.handle('profiles:save', async (_event, payload) => {
+  ensureData();
+  const safePayload = payload && Array.isArray(payload.profiles) ? payload : { profiles: [] };
+  const tempFile = `${DATA_FILE}.tmp`;
+  fs.writeFileSync(tempFile, JSON.stringify(safePayload, null, 2), 'utf8');
+  fs.renameSync(tempFile, DATA_FILE);
+  return { ok: true };
+});
+
+ipcMain.handle('profile:export-ahk', async (_event, profile) => ({ ok: true, path: writeProfile(profile) }));
+
+ipcMain.handle('profile:import', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Importar perfil en ZeroHK', properties: ['openFile'],
+    filters: [{ name: 'Perfiles ZeroHK', extensions: ['ahk', 'json'] }]
+  });
+  if (result.canceled || !result.filePaths[0]) return { canceled: true };
+  const filePath = result.filePaths[0];
+  const content = fs.readFileSync(filePath, 'utf8');
+  let profile;
+  if (path.extname(filePath).toLowerCase() === '.json') {
+    const parsed = JSON.parse(content);
+    profile = Array.isArray(parsed.profiles) ? parsed.profiles[0] : parsed;
+    if (!profile || !Array.isArray(profile.buttons)) throw new Error('El JSON no contiene un perfil válido.');
+  } else {
+    profile = parseProfileAhk(content, path.basename(filePath, path.extname(filePath)));
+  }
+  return { canceled: false, profile, path: filePath };
+});
+
+ipcMain.handle('image:choose', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Elegir imagen para ZeroHK',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Todas las imágenes', extensions: ['png', 'jpg', 'jpeg', 'jfif', 'webp', 'gif', 'bmp', 'dib', 'tif', 'tiff', 'svg', 'ico', 'avif', 'heic', 'heif'] },
+      { name: 'Todos los archivos', extensions: ['*'] }
+    ]
+  });
+  return result.canceled || !result.filePaths[0]
+    ? { canceled: true }
+    : { canceled: false, path: result.filePaths[0] };
+});
+
+ipcMain.handle('ahk:start', async (_event, profile) => {
+  const executable = findAutoHotkey();
+  if (!executable) throw new Error('No se encontró AutoHotkey v2. Instalalo o configurá AUTOHOTKEY_EXE.');
+  const current = runningProfiles.get(profile.id);
+  if (current && !current.child.killed) return { state: current.paused ? 'paused' : 'running', path: current.path };
+  const scriptPath = writeProfile(profile);
+  const child = spawn(executable, [scriptPath], { windowsHide: true, stdio: 'ignore' });
+  const runtime = { child, path: scriptPath, paused: false };
+  runningProfiles.set(profile.id, runtime);
+  child.once('exit', () => { if (runningProfiles.get(profile.id) === runtime) { runningProfiles.delete(profile.id); notifyRuntime(profile.id, 'stopped'); } });
+  child.once('error', error => { runningProfiles.delete(profile.id); notifyRuntime(profile.id, 'stopped'); console.error(error); });
+  notifyRuntime(profile.id, 'running');
+  return { state: 'running', path: scriptPath, pid: child.pid };
+});
+
+ipcMain.handle('ahk:toggle-pause', async (_event, profileId) => {
+  const runtime = runningProfiles.get(profileId);
+  if (!runtime) throw new Error('Este perfil no está iniciado.');
+  const executable = findAutoHotkey();
+  const result = spawnSync(executable, [path.join(__dirname, 'ahk-control.ahk'), String(runtime.child.pid), 'pause'], { windowsHide: true });
+  if (result.status !== 0) throw new Error('AutoHotkey no respondió al cambio de pausa.');
+  runtime.paused = !runtime.paused;
+  const state = runtime.paused ? 'paused' : 'running';
+  notifyRuntime(profileId, state);
+  return { state };
+});
+
+ipcMain.handle('ahk:stop', async (_event, profileId) => {
+  const runtime = runningProfiles.get(profileId);
+  if (!runtime) return { state: 'stopped' };
+  const executable = findAutoHotkey();
+  const result = spawnSync(executable, [path.join(__dirname, 'ahk-control.ahk'), String(runtime.child.pid), 'exit'], { windowsHide: true });
+  if (result.status !== 0 && !runtime.child.killed) runtime.child.kill();
+  runningProfiles.delete(profileId);
+  notifyRuntime(profileId, 'stopped');
+  return { state: 'stopped' };
+});

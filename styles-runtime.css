@@ -1,0 +1,13 @@
+.import-button { margin-top: 8px; }
+.runtime-bar { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 18px; padding: 13px 18px; }
+.runtime-status { display: flex; align-items: center; gap: 11px; }
+.runtime-status strong, .runtime-status small { display: block; }
+.runtime-status small { margin-top: 2px; color: var(--muted); font-size: 11px; }
+.runtime-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.runtime-bar[data-state="running"] .runtime-dot { background: var(--signal); box-shadow: 0 0 12px var(--signal); }
+.runtime-bar[data-state="paused"] .runtime-dot { background: #f0a34d; box-shadow: 0 0 12px #f0a34d; }
+.runtime-actions { display: flex; gap: 8px; }
+body { overflow: hidden; user-select: none; }
+.workspace { height: 100vh; overflow: auto; scrollbar-gutter: stable; }
+input, textarea { user-select: text; }
+img { -webkit-user-drag: none; }
