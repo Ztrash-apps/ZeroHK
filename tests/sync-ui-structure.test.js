@@ -55,5 +55,6 @@ test('reinicia el código al crear otro grupo y permite copiarlo', () => {
   assert.match(renderer, /function resetSyncCreatePanel/);
   assert.match(renderer, /if \(!joining\) resetSyncCreatePanel\(\)/);
   assert.match(renderer, /window\.api\.copyText\(code\)/);
-  assert.match(preload, /clipboard\.writeText/);
+  assert.match(preload, /clipboard:write-text/);
+  assert.match(fs.readFileSync('main.js', 'utf8'), /clipboard\.writeText/);
 });

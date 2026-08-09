@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, Tray } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, clipboard } = require('electron');
 const { spawn, spawnSync } = require('child_process');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
@@ -219,6 +219,7 @@ ipcMain.handle('sync:join', async (_event, code) => syncService.join(code));
 ipcMain.handle('sync:leave-group', async (_event, groupId) => syncService.leaveGroup(groupId));
 ipcMain.handle('sync:cleanup-legacy', async () => syncService.cleanupLegacyProfiles());
 ipcMain.handle('sync:pull', async () => ({ state: await syncService.pullRemote(), groups: syncService.device.groups }));
+ipcMain.handle('clipboard:write-text', async (_event, value) => { clipboard.writeText(String(value || '')); return { ok: true }; });
 
 ipcMain.handle('profile:export-ahk', async (_event, profile) => ({ ok: true, path: writeProfile(profile) }));
 ipcMain.handle('profile:delete-ahk', async (_event, profile) => {

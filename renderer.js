@@ -731,13 +731,15 @@ $('confirmLeaveGroupBtn').onclick = async () => {
   finally { $('confirmLeaveGroupBtn').disabled = false; $('confirmLeaveGroupBtn').textContent = 'Desvincular esta PC'; }
 };
 $('generatePairCodeBtn').onclick = () => generateSyncCode(pairingGroupId);
-$('copySyncCodeBtn').onclick = () => {
+$('copySyncCodeBtn').onclick = async () => {
   const code = $('syncGeneratedCode').textContent.trim();
   if (!/^ZHK-\d{3}-\d{3}$/.test(code)) return;
-  window.api.copyText(code);
-  $('copySyncCodeBtn').classList.add('copied'); $('copySyncCodeBtn').innerHTML = '<span>✓</span> Copiado';
-  showToast('Código copiado.');
-  setTimeout(() => { $('copySyncCodeBtn').classList.remove('copied'); $('copySyncCodeBtn').innerHTML = '<span>⧉</span> Copiar'; }, 1600);
+  try {
+    await window.api.copyText(code);
+    $('copySyncCodeBtn').classList.add('copied'); $('copySyncCodeBtn').innerHTML = '<span>✓</span> Copiado';
+    showToast('Código copiado.');
+    setTimeout(() => { $('copySyncCodeBtn').classList.remove('copied'); $('copySyncCodeBtn').innerHTML = '<span>⧉</span> Copiar'; }, 1600);
+  } catch (error) { showToast(error?.message || 'No se pudo copiar el código.', 'error'); }
 };
 $('syncPairCode').addEventListener('input', event => {
   let value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');

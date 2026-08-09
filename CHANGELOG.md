@@ -1,5 +1,13 @@
 # Historial de cambios
 
+## 0.2.9 - 2026-08-09
+
+### Vinculación y portapapeles
+
+- Recupera automáticamente la identidad local cuando Supabase detecta un identificador de PC duplicado.
+- Reintenta la vinculación con el mismo código sin eliminar perfiles ni barras locales.
+- Copia los códigos mediante el proceso principal de Electron y confirma el resultado antes de mostrar **Copiado**.
+
 ## 0.2.8 - 2026-08-09
 
 ### Sincronización entre PCs

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { ZeroHKSyncService, mergeGroupRows, profileDestination, syncError } = require('../sync-service');
+const { ZeroHKSyncService, mergeGroupRows, profileDestination, syncError, isDeviceIdentityConflict } = require('../sync-service');
 
 test('convierte errores de Supabase en mensajes legibles para Electron', () => {
   const error = syncError({ message: 'Código inválido o vencido', code: 'P0001' });
@@ -11,6 +11,11 @@ test('convierte errores de Supabase en mensajes legibles para Electron', () => {
   assert.equal(error.message, 'Código inválido o vencido');
   assert.equal(error.code, 'P0001');
   assert.notEqual(String(error), '[object Object]');
+});
+
+test('detecta una identidad de PC duplicada para recuperarla automáticamente', () => {
+  assert.equal(isDeviceIdentityConflict({ message: 'duplicate key value violates unique constraint "zerohk_sync_devices_pkey"' }), true);
+  assert.equal(isDeviceIdentityConflict({ message: 'Código inválido o vencido' }), false);
 });
 
 test('la interfaz muestra un único destino para el perfil completo', () => {
