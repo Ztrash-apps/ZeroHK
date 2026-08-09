@@ -2,14 +2,16 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
   loadProfiles: () => ipcRenderer.invoke('profiles:load'),
-  saveProfiles: payload => ipcRenderer.invoke('profiles:save', payload),
+  saveProfiles: (payload, options) => ipcRenderer.invoke('profiles:save', payload, options),
   exportProfileAhk: profile => ipcRenderer.invoke('profile:export-ahk', profile),
   importProfile: () => ipcRenderer.invoke('profile:import'),
   deleteProfileAhk: profile => ipcRenderer.invoke('profile:delete-ahk', profile),
   chooseImage: () => ipcRenderer.invoke('image:choose'),
   getSyncStatus: () => ipcRenderer.invoke('sync:get-status'),
-  createSyncCode: () => ipcRenderer.invoke('sync:create-code'),
+  createSyncCode: options => ipcRenderer.invoke('sync:create-code', options),
   joinSyncWorkspace: code => ipcRenderer.invoke('sync:join', code),
+  leaveSyncGroup: groupId => ipcRenderer.invoke('sync:leave-group', groupId),
+  pullSyncState: () => ipcRenderer.invoke('sync:pull'),
   onSyncStatus: callback => ipcRenderer.on('sync:status', (_event, value) => callback(value)),
   startAhk: profile => ipcRenderer.invoke('ahk:start', profile),
   reloadAhk: profile => ipcRenderer.invoke('ahk:reload', profile),

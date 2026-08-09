@@ -7,6 +7,7 @@ const styles = fs.readFileSync('styles-sync.css', 'utf8');
 const codeStyles = fs.readFileSync('styles-sync-code.css', 'utf8');
 const syncService = fs.readFileSync('sync-service.js', 'utf8');
 const syncSql = fs.readFileSync('supabase/zerohk-sync.sql', 'utf8');
+const groupSql = fs.readFileSync('supabase/zerohk-sync-groups.sql', 'utf8');
 test('la sincronización se abre como popup desde la barra lateral', () => {
   assert.match(html, /id="syncDevicesBtn"/); assert.match(html, /id="syncDialog"/);
   assert.match(html, /data-sync-mode="create"/); assert.match(html, /data-sync-mode="join"/);
@@ -23,6 +24,7 @@ test('el actualizador permanece al fondo sobre el estado local', () => {
 test('genera códigos aleatorios con una barra de expiración descendente', () => {
   assert.match(html, /id="generatePairCodeBtn"/); assert.match(html, /id="syncExpiryBar"/);
   assert.match(syncSql, /gen_random_bytes\(4\)/); assert.match(renderer, /SYNC_CODE_LIFETIME_MS = 5 \* 60 \* 1000/);
-  assert.match(syncService, /zerohk_issue_pair_code/); assert.match(renderer, /window\.api\.createSyncCode\(\)/);
+  assert.match(syncService, /zerohk_issue_group_code/); assert.match(renderer, /window\.api\.createSyncCode\(\{ groupId, name \}\)/);
+  assert.match(groupSql, /zerohk_group_random_code/);
   assert.match(renderer, /syncExpiryBar.*scaleX/); assert.match(codeStyles, /transform-origin:left center/);
 });

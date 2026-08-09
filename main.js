@@ -193,15 +193,17 @@ ipcMain.handle('profiles:load', async () => {
   return readProfilesData();
 });
 
-ipcMain.handle('profiles:save', async (_event, payload) => {
+ipcMain.handle('profiles:save', async (_event, payload, options = {}) => {
   const safePayload = writeProfilesData(payload);
-  if (syncService?.device.workspaceId) await syncService.pushLocal(safePayload);
+  if (syncService?.device.groups?.length) await syncService.pushLocal(safePayload, options);
   return { ok: true };
 });
 
 ipcMain.handle('sync:get-status', async () => syncService.getStatus());
-ipcMain.handle('sync:create-code', async () => syncService.createCode());
+ipcMain.handle('sync:create-code', async (_event, options) => syncService.createCode(options));
 ipcMain.handle('sync:join', async (_event, code) => syncService.join(code));
+ipcMain.handle('sync:leave-group', async (_event, groupId) => syncService.leaveGroup(groupId));
+ipcMain.handle('sync:pull', async () => ({ state: await syncService.pullRemote(), groups: syncService.device.groups }));
 
 ipcMain.handle('profile:export-ahk', async (_event, profile) => ({ ok: true, path: writeProfile(profile) }));
 ipcMain.handle('profile:delete-ahk', async (_event, profile) => {

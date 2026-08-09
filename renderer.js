@@ -14,6 +14,10 @@ let updateState = { status: 'starting', version: '0.2.0', progress: 0 };
 let expandedEditorSource = null;
 let syncCodeExpiresAt = 0;
 let syncCodeTimer = null;
+let syncGroups = [];
+let pendingRemoteState = null;
+let pairingGroupId = null;
+let pendingLeaveGroupId = null;
 const SYNC_CODE_LIFETIME_MS = 5 * 60 * 1000;
 const $ = id => document.getElementById(id);
 
@@ -24,6 +28,7 @@ function ensureProfileShape(profile) {
   const legacyAutoSend = profile.settings?.autoSend === true;
   profile.buttons.forEach(button => {
     if (!button.id) button.id = newId();
+    if (!Object.hasOwn(button, 'syncGroupId')) button.syncGroupId = null;
     if (typeof button.autoSend !== 'boolean') button.autoSend = legacyAutoSend;
     if (!['enter', 'ctrl_enter'].includes(button.autoSendMode)) button.autoSendMode = 'enter';
   });
@@ -135,11 +140,18 @@ function renderSyncCodeExpiry() {
   }
 }
 
-async function generateSyncCode() {
+async function generateSyncCode(groupId = null) {
+  pairingGroupId = groupId;
+  document.querySelectorAll('[data-sync-mode]').forEach(option => option.classList.toggle('active', option.dataset.syncMode === 'create'));
+  $('syncCreatePanel').classList.remove('hidden'); $('syncJoinPanel').classList.add('hidden');
+  if (groupId) { $('syncNewGroupName').value = groupName(groupId); $('syncNewGroupName').disabled = true; }
   $('generatePairCodeBtn').disabled = true;
   $('generatePairCodeBtn').textContent = 'Generando…';
   try {
-    const result = await window.api.createSyncCode();
+    const name = $('syncNewGroupName')?.value.trim() || `Grupo ${syncGroups.length + 1}`;
+    const result = await window.api.createSyncCode({ groupId, name });
+    pairingGroupId = result.group_id;
+    $('syncNewGroupName').disabled = true;
     $('syncGeneratedCode').textContent = result.code;
     $('syncCodeHint').textContent = 'Ingresá este código en la otra PC. Solo puede utilizarse una vez.';
     syncCodeExpiresAt = new Date(result.expires_at).getTime();
@@ -150,12 +162,34 @@ async function generateSyncCode() {
 
 function renderSyncStatus(next) {
   const linked = next?.linked === true;
+  const previousGroups = JSON.stringify(syncGroups);
+  if (Array.isArray(next?.groups)) syncGroups = next.groups;
   $('syncSidebarTitle').textContent = linked ? 'PCs sincronizadas' : 'Sincronizar PCs';
   $('syncSidebarDetail').textContent = next?.detail || (linked ? 'Sincronizado con Supabase' : 'Guardado local · Todo queda en tu PC');
   $('syncDevicesBtn').classList.toggle('sync-linked', linked);
+  $('syncStatusTitle').textContent = linked ? `${syncGroups.length} grupo${syncGroups.length === 1 ? '' : 's'} disponible${syncGroups.length === 1 ? '' : 's'}` : 'Guardado local activo';
+  $('syncStatusDetail').textContent = linked ? 'Cada barra se sube solamente al grupo que elijas.' : 'Todas las barras nuevas quedan solo en esta PC.';
   $('syncConnectionDetail').textContent = next?.status === 'error'
     ? `Error de conexión: ${next.detail}`
     : linked ? `Supabase conectado · Dispositivo ${next.deviceName || 'actual'}` : 'Supabase configurado · Esta PC todavía no está vinculada.';
+  renderSyncGroups();
+  if (previousGroups !== JSON.stringify(syncGroups) && currentProfile()) { renderProfiles(); renderButtons(); renderPreview(); }
+}
+
+function groupName(groupId) { return syncGroups.find(group => group.id === groupId)?.name || 'Grupo no disponible'; }
+function syncGroupOptions(selected) {
+  const unavailable = selected && !syncGroups.some(group => group.id === selected) ? `<option value="${escapeHtml(selected)}" selected disabled>Grupo no disponible</option>` : '';
+  return `<option value="" ${!selected ? 'selected' : ''}>Solo en esta PC</option>${unavailable}${syncGroups.map(group => `<option value="${escapeHtml(group.id)}" ${selected === group.id ? 'selected' : ''}>${escapeHtml(group.name)} · ${group.members?.length || 1} PC</option>`).join('')}`;
+}
+function renderSyncGroups() {
+  if (!$('syncGroupsList')) return;
+  $('syncGroupsList').innerHTML = syncGroups.length ? syncGroups.map(group => `<div class="sync-group-row"><div><strong>${escapeHtml(group.name)}</strong><small>${(group.members || []).map(member => escapeHtml(member.name)).join(' · ')}</small></div><div class="sync-group-actions"><button type="button" class="button" data-share-group="${escapeHtml(group.id)}">Generar código</button><button type="button" class="button danger" data-leave-group="${escapeHtml(group.id)}">Desvincular</button></div></div>`).join('') : '<div class="sync-groups-empty">Todavía no pertenecés a ningún grupo.</div>';
+  $('syncGroupsList').querySelectorAll('[data-share-group]').forEach(button => button.onclick = () => generateSyncCode(button.dataset.shareGroup));
+  $('syncGroupsList').querySelectorAll('[data-leave-group]').forEach(button => button.onclick = () => {
+    pendingLeaveGroupId = button.dataset.leaveGroup;
+    $('leaveGroupName').textContent = groupName(pendingLeaveGroupId);
+    $('leaveGroupDialog').classList.remove('hidden');
+  });
 }
 function applyTheme(theme) {
   const selected = THEMES.includes(theme) ? theme : 'eva-01';
@@ -237,7 +271,8 @@ function renderProfiles() {
   state.profiles.forEach(profile => {
     const button = document.createElement('button');
     button.className = `profile-item${profile.id === selectedProfileId ? ' active' : ''}`;
-    button.innerHTML = `<span class="profile-name-scroll"><span>${escapeHtml(profile.name || 'Sin nombre')}</span></span>`;
+    const sharedCount = profile.buttons.filter(item => item.syncGroupId).length;
+    button.innerHTML = `<i class="profile-sync-dot ${sharedCount ? '' : 'local'}" title="${sharedCount ? `${sharedCount} barras compartidas` : 'Solo local'}"></i><span class="profile-name-scroll"><span>${escapeHtml(profile.name || 'Sin nombre')}</span></span>`;
     button.onclick = () => selectProfile(profile.id);
     $('profilesList').appendChild(button);
     requestAnimationFrame(() => {
@@ -260,6 +295,7 @@ function selectProfile(profileId) {
   $('emptyState').classList.add('hidden');
   $('editor').classList.remove('hidden');
   $('profileName').value = profile.name || '';
+  renderProfileSyncState(profile);
   populateProfileSettings(profile);
   buttonSearchQuery = '';
   $('buttonSearchInput').value = '';
@@ -295,10 +331,16 @@ function updateProfileSetting(key, value) {
   profile.settings[key] = value; setDirty(true);
 }
 
+function renderProfileSyncState(profile) {
+  const shared = (profile?.buttons || []).filter(button => button.syncGroupId).length;
+  $('profileSyncLabel').textContent = shared ? `${shared} compartida${shared === 1 ? '' : 's'}` : 'Perfil local';
+  $('profileSyncHint').textContent = shared ? 'Cada barra indica su grupo.' : 'Elegí un grupo dentro de una barra.';
+}
+
 function commitNewAction(hotkey) {
   const profile = currentProfile();
   if (!profile) return;
-  profile.buttons.unshift({ id: newId(), label: 'Nueva acción', hotkey, action: 'text', autoSend: false, autoSendMode: 'enter', variants: ['Mensaje de ejemplo'], imagePath: 'C:\\RUTA\\BONO.jpg' });
+  profile.buttons.unshift({ id: newId(), label: 'Nueva acción', hotkey, action: 'text', syncGroupId: null, autoSend: false, autoSendMode: 'enter', variants: ['Mensaje de ejemplo'], imagePath: 'C:\\RUTA\\BONO.jpg' });
   buttonSearchQuery = '';
   $('buttonSearchInput').value = '';
   renderButtons();
@@ -393,7 +435,7 @@ function renderButtons() {
     card.className = 'action-card';
     card.dataset.buttonId = button.id;
     card.innerHTML = `
-      <div class="action-card-header"><div class="action-index"><span>${index + 1}</span> Acción</div><button class="button danger remove-action">Eliminar</button></div>
+      <div class="action-card-header"><div class="action-index"><span>${index + 1}</span> Acción</div><div class="action-header-tools"><label class="sync-destination"><span>Guardar en</span><select data-sync-group>${syncGroupOptions(button.syncGroupId)}</select></label><button class="button danger remove-action">Eliminar</button></div></div>
       <div class="form-grid"><div><label>Nombre visible</label><input data-field="label" value="${escapeHtml(button.label || '')}" placeholder="Ej: Extra activo"></div><div><label>Atajo AHK</label><div class="hotkey-input-row"><input data-field="hotkey" value="${escapeHtml(button.hotkey || '')}" readonly><button type="button" class="button capture-hotkey">⌨ Cambiar</button></div><small class="field-hint">Capturado y convertido automáticamente para AHK.</small></div></div>
       <div class="form-grid equal"><div><label>Qué debe hacer</label><select data-field="action"><optgroup label="Contenido"><option value="text" ${button.action === 'text' ? 'selected' : ''}>Enviar texto aleatorio</option><option value="image_text" ${button.action === 'image_text' ? 'selected' : ''}>Pegar imagen + texto</option><option value="greeting_time" ${button.action === 'greeting_time' ? 'selected' : ''}>Saludo según horario + emoji</option></optgroup><optgroup label="Control de AutoHotkey"><option value="reload_script" ${button.action === 'reload_script' ? 'selected' : ''}>Recargar este script · Reload</option><option value="exit_script" ${button.action === 'exit_script' ? 'selected' : ''}>Cerrar este script · ExitApp</option><option value="pause_script" ${button.action === 'pause_script' ? 'selected' : ''}>Pausar o reanudar · Pause</option><option value="suspend_hotkeys" ${button.action === 'suspend_hotkeys' ? 'selected' : ''}>Suspender o activar atajos · Suspend</option><option value="no_action" ${button.action === 'no_action' ? 'selected' : ''}>Reservar atajo · Sin acción</option></optgroup></select><small class="field-hint action-hint">${escapeHtml(actionDescription(button.action))}</small></div><div class="image-field ${button.action === 'image_text' ? '' : 'hidden'}"><label>Imagen que se enviará</label><div class="image-picker-row"><input data-field="imagePath" value="${escapeHtml(button.imagePath || '')}" placeholder="Ninguna imagen seleccionada" readonly><button type="button" class="button choose-image">▧ Elegir imagen</button></div></div></div>
       <div class="action-autosend ${['text', 'image_text', 'greeting_time'].includes(button.action) ? '' : 'hidden'}"><label class="toggle-card"><div><span>Enviar automáticamente esta barra</span><small>Envía después de completar solamente esta acción.</small></div><input data-field="autoSend" type="checkbox" ${button.autoSend === true ? 'checked' : ''}><span class="toggle-track"></span></label><label class="autosend-key ${button.autoSend === true ? '' : 'hidden'}"><span>Combinación para enviar</span><select data-field="autoSendMode"><option value="enter" ${button.autoSendMode !== 'ctrl_enter' ? 'selected' : ''}>Enter</option><option value="ctrl_enter" ${button.autoSendMode === 'ctrl_enter' ? 'selected' : ''}>Ctrl + Enter</option></select></label></div>
@@ -422,6 +464,7 @@ function renderButtons() {
       });
     });
     card.querySelector('select[data-field="action"]').addEventListener('pointerdown', event => reserveDropdownSpace(event.currentTarget), { capture: true });
+    card.querySelector('[data-sync-group]').addEventListener('change', event => { button.syncGroupId = event.target.value || null; renderProfileSyncState(profile); renderProfiles(); renderPreview(); setDirty(true); });
     card.querySelectorAll('[data-greeting]').forEach(input => input.addEventListener('input', () => {
       const field = input.dataset.greeting;
       if (field === 'emojiProbability') greeting[field] = Math.max(0, Math.min(100, Number.parseInt(input.value, 10) || 0));
@@ -476,8 +519,10 @@ function renderPreview() {
   }
   profile.buttons.forEach(button => {
     const element = document.createElement('button'); element.type = 'button'; element.className = 'preview-button';
-    element.innerHTML = `<strong class="preview-label"><span>${escapeHtml(button.label || 'Acción')}</span></strong><small>${escapeHtml(button.hotkey || 'sin atajo')}</small>`;
-    element.title = `Ir a ${button.label || 'esta acción'}`;
+    const shared = Boolean(button.syncGroupId);
+    element.classList.toggle('preview-local', !shared);
+    element.innerHTML = `<i class="preview-sync-indicator" aria-hidden="true"></i><strong class="preview-label"><span>${escapeHtml(button.label || 'Acción')}</span></strong><small>${escapeHtml(button.hotkey || 'sin atajo')}</small>`;
+    element.title = `${shared ? `Grupo: ${groupName(button.syncGroupId)}` : 'Solo local'} · Ir a ${button.label || 'esta acción'}`;
     element.addEventListener('click', () => focusActionCard(button.id));
     $('preview').appendChild(element);
     requestAnimationFrame(() => {
@@ -537,12 +582,17 @@ function validateProfile(profile) {
   return null;
 }
 
-async function save(showMessage = true) {
+async function save(showMessage = true, options = {}) {
   const profile = currentProfile();
   if (profile) profile.version = (profile.version || 0) + 1;
   try {
-    await window.api.saveProfiles(state); setDirty(false); if (showMessage) showToast('Cambios guardados correctamente.'); return true;
-  } catch (error) { showToast(error.message || 'No se pudo guardar.', 'error'); return false; }
+    await window.api.saveProfiles(state, options); setDirty(false); if (showMessage) showToast('Cambios guardados correctamente.'); return true;
+  } catch (error) {
+    if (/Otra PC modificó|CONFLICT/i.test(error.message || '')) {
+      try { const remote = await window.api.pullSyncState(); pendingRemoteState = remote.state; $('syncConflictDialog').classList.remove('hidden'); } catch {}
+    }
+    showToast(error.message || 'No se pudo guardar.', 'error'); return false;
+  }
 }
 
 $('newProfileBtn').onclick = createProfile;
@@ -574,7 +624,19 @@ $('clearButtonSearch').onclick = () => { buttonSearchQuery = ''; $('buttonSearch
 $('syncDevicesBtn').onclick = () => $('syncDialog').classList.remove('hidden');
 $('closeSyncDialogBtn').onclick = () => $('syncDialog').classList.add('hidden');
 $('cancelSyncDialogBtn').onclick = () => $('syncDialog').classList.add('hidden');
-$('generatePairCodeBtn').onclick = generateSyncCode;
+$('cancelLeaveGroupBtn').onclick = () => { pendingLeaveGroupId = null; $('leaveGroupDialog').classList.add('hidden'); };
+$('confirmLeaveGroupBtn').onclick = async () => {
+  if (!pendingLeaveGroupId) return;
+  $('confirmLeaveGroupBtn').disabled = true; $('confirmLeaveGroupBtn').textContent = 'Desvinculando…';
+  try {
+    const result = await window.api.leaveSyncGroup(pendingLeaveGroupId);
+    syncGroups = result.groups || []; state = result.state; state.profiles.forEach(ensureProfileShape); pendingLeaveGroupId = null;
+    $('leaveGroupDialog').classList.add('hidden'); renderSyncStatus({ linked: syncGroups.length > 0, groups: syncGroups, detail: syncGroups.length ? `${syncGroups.length} grupos conectados` : 'Sin grupos · Todo queda en esta PC' });
+    renderProfiles(); if (selectedProfileId) selectProfile(selectedProfileId); showToast('PC desvinculada. Sus barras ahora son locales.');
+  } catch (error) { showToast(error.message || 'No se pudo desvincular esta PC.', 'error'); }
+  finally { $('confirmLeaveGroupBtn').disabled = false; $('confirmLeaveGroupBtn').textContent = 'Desvincular esta PC'; }
+};
+$('generatePairCodeBtn').onclick = () => generateSyncCode(pairingGroupId);
 $('syncPairCode').addEventListener('input', event => {
   let value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (value.startsWith('ZHK')) value = `ZHK-${value.slice(3, 6)}${value.length > 6 ? `-${value.slice(6, 9)}` : ''}`;
@@ -597,6 +659,7 @@ $('joinSyncBtn').onclick = async () => {
 };
 document.querySelectorAll('[data-sync-mode]').forEach(button => button.addEventListener('click', () => {
   const joining = button.dataset.syncMode === 'join';
+  if (!joining) { pairingGroupId = null; $('syncNewGroupName').disabled = false; $('syncNewGroupName').value = ''; $('generatePairCodeBtn').textContent = 'Crear grupo y generar código'; }
   document.querySelectorAll('[data-sync-mode]').forEach(option => option.classList.toggle('active', option === button));
   $('syncCreatePanel').classList.toggle('hidden', joining);
   $('syncJoinPanel').classList.toggle('hidden', !joining);
@@ -703,11 +766,25 @@ window.api.onUpdateStatus(nextState => { updateState = nextState; renderUpdateSt
 window.api.onSyncStatus(next => {
   renderSyncStatus(next);
   if (!next.state) return;
+  if (dirty) { pendingRemoteState = next.state; $('syncConflictDialog').classList.remove('hidden'); return; }
   state = next.state; state.profiles.forEach(ensureProfileShape);
   renderProfiles();
   if (!state.profiles.some(profile => profile.id === selectedProfileId)) selectedProfileId = state.profiles[0]?.id || null;
   if (selectedProfileId) selectProfile(selectedProfileId); else updateShell();
 });
+$('useCloudVersionBtn').onclick = () => {
+  if (!pendingRemoteState) return;
+  state = pendingRemoteState; pendingRemoteState = null; state.profiles.forEach(ensureProfileShape); setDirty(false);
+  renderProfiles(); if (!state.profiles.some(profile => profile.id === selectedProfileId)) selectedProfileId = state.profiles[0]?.id || null;
+  if (selectedProfileId) selectProfile(selectedProfileId); else updateShell();
+  $('syncConflictDialog').classList.add('hidden'); showToast('Se aplicó la versión de la nube.');
+};
+$('keepLocalVersionBtn').onclick = async () => {
+  $('keepLocalVersionBtn').disabled = true;
+  const saved = await save(false, { force: true });
+  $('keepLocalVersionBtn').disabled = false;
+  if (saved) { pendingRemoteState = null; $('syncConflictDialog').classList.add('hidden'); showToast('Tu versión reemplazó la versión de la nube.'); }
+};
 $('updateActionBtn').onclick = async () => {
   const status = updateState.status;
   $('updateActionBtn').disabled = true;

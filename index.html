@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="styles-update.css">
   <link rel="stylesheet" href="styles-sync.css">
   <link rel="stylesheet" href="styles-sync-code.css">
+  <link rel="stylesheet" href="styles-sync-selection.css">
   <link rel="stylesheet" href="styles-settings.css">
   <link rel="stylesheet" href="styles-variables.css">
   <link rel="stylesheet" href="styles-dynamic-actions.css">
@@ -59,6 +60,7 @@
       <section id="editor" class="editor hidden">
         <div class="profile-header panel">
           <div class="field grow"><label for="profileName">Nombre del perfil</label><input id="profileName" placeholder="Ej: Bonos y promociones" maxlength="80"></div>
+          <div class="profile-sync-control"><div><strong id="profileSyncLabel">Perfil local</strong><small id="profileSyncHint">Elegí un grupo dentro de una barra.</small></div></div>
           <div class="profile-metrics"><div><strong id="buttonCount">0</strong><span>acciones</span></div><div><strong id="shortcutCount">0</strong><span>atajos</span></div></div>
           <button id="toggleProfileSettings" class="button">⚙ Configuración</button>
           <button id="deleteProfileBtn" class="icon-button danger" title="Eliminar perfil" aria-label="Eliminar perfil">Eliminar</button>
@@ -102,12 +104,25 @@
   <div id="toast" class="toast" role="status"></div>
   <div id="syncDialog" class="dialog-backdrop hidden">
     <div class="sync-dialog panel" role="dialog" aria-modal="true" aria-labelledby="syncDialogTitle">
-      <div class="sync-dialog-heading"><div><span class="eyebrow">SINCRONIZACIÓN</span><h2 id="syncDialogTitle">Conectar tus PCs</h2><p>Tus barras seguirán guardadas localmente y se copiarán de forma segura entre tus equipos.</p></div><button id="closeSyncDialogBtn" class="icon-button" aria-label="Cerrar">✕</button></div>
-      <div class="sync-local-status"><span class="status-dot"></span><div><strong>Guardado local activo</strong><small>La conexión con Supabase todavía no está configurada.</small></div></div>
-      <div class="sync-mode-grid"><button class="sync-mode-card active" type="button" data-sync-mode="create"><span class="sync-mode-icon">＋</span><strong>Primera PC</strong><small>Generá un código temporal para vincular otro equipo.</small></button><button class="sync-mode-card" type="button" data-sync-mode="join"><span class="sync-mode-icon">⌨</span><strong>Conectar esta PC</strong><small>Introducí el código generado en tu equipo principal.</small></button></div>
-      <section id="syncCreatePanel" class="sync-mode-panel"><span id="syncGeneratedCode" class="sync-code-placeholder">ZHK · · · · · ·</span><div class="sync-expiry"><div class="sync-expiry-meta"><span id="syncExpiryLabel">Generá un código temporal</span><strong id="syncExpiryTime">05:00</strong></div><div class="sync-expiry-track"><span id="syncExpiryBar"></span></div></div><p id="syncCodeHint">Código local de preparación; será vinculable cuando configuremos Supabase.</p><button id="generatePairCodeBtn" class="button primary">Generar código</button></section>
+      <div class="sync-dialog-heading"><div><span class="eyebrow">SINCRONIZACIÓN POR GRUPOS</span><h2 id="syncDialogTitle">Tus grupos de PCs</h2><p>Cada grupo es independiente. Una barra solamente se comparte con el grupo que elijas.</p></div><button id="closeSyncDialogBtn" class="icon-button" aria-label="Cerrar">✕</button></div>
+      <div class="sync-local-status"><span class="status-dot"></span><div><strong id="syncStatusTitle">Guardado local activo</strong><small id="syncStatusDetail">Todas las barras nuevas quedan solo en esta PC.</small></div></div>
+      <div id="syncGroupsList" class="sync-groups-list"></div>
+      <div class="sync-mode-grid"><button class="sync-mode-card active" type="button" data-sync-mode="create"><span class="sync-mode-icon">＋</span><strong>Crear otro grupo</strong><small>Podrás agregar una o varias PCs a este grupo.</small></button><button class="sync-mode-card" type="button" data-sync-mode="join"><span class="sync-mode-icon">⌨</span><strong>Unirme a un grupo</strong><small>Introducí el código generado por una PC miembro.</small></button></div>
+      <section id="syncCreatePanel" class="sync-mode-panel"><label for="syncNewGroupName">Nombre del grupo</label><input id="syncNewGroupName" maxlength="80" placeholder="Ej: PC principal + Caja 2"><span id="syncGeneratedCode" class="sync-code-placeholder">ZHK · · · · · ·</span><div class="sync-expiry"><div class="sync-expiry-meta"><span id="syncExpiryLabel">Generá un código temporal</span><strong id="syncExpiryTime">05:00</strong></div><div class="sync-expiry-track"><span id="syncExpiryBar"></span></div></div><p id="syncCodeHint">Las PCs de otros grupos no tendrán acceso.</p><button id="generatePairCodeBtn" class="button primary">Crear grupo y generar código</button></section>
       <section id="syncJoinPanel" class="sync-mode-panel hidden"><label for="syncPairCode">Código de vinculación</label><input id="syncPairCode" maxlength="11" placeholder="ZHK-482-917" autocomplete="one-time-code"><p id="syncJoinHint">El código será de un solo uso y tendrá vencimiento.</p><button id="joinSyncBtn" class="button primary" disabled>Conectar esta PC</button></section>
       <div class="sync-dialog-footer"><span id="syncConnectionDetail">Conexión segura con Supabase configurada.</span><button id="cancelSyncDialogBtn" class="button">Cerrar</button></div>
+    </div>
+  </div>
+  <div id="syncConflictDialog" class="dialog-backdrop hidden">
+    <div class="panel sync-conflict-dialog" role="alertdialog" aria-modal="true" aria-labelledby="syncConflictTitle">
+      <span class="eyebrow">CONFLICTO DE SINCRONIZACIÓN</span><h2 id="syncConflictTitle">Esta barra cambió en dos PCs</h2><p>ZeroHK detuvo la sincronización para no borrar trabajo. Elegí qué versión querés conservar.</p>
+      <div class="sync-conflict-actions"><button id="useCloudVersionBtn" class="button">Usar versión de la nube</button><button id="keepLocalVersionBtn" class="button primary">Conservar mi versión</button></div>
+    </div>
+  </div>
+  <div id="leaveGroupDialog" class="dialog-backdrop hidden">
+    <div class="panel sync-conflict-dialog" role="alertdialog" aria-modal="true" aria-labelledby="leaveGroupTitle">
+      <span class="eyebrow">DESVINCULAR PC</span><h2 id="leaveGroupTitle">¿Salir de <span id="leaveGroupName">este grupo</span>?</h2><p>Las otras PCs seguirán conectadas. Las barras de este grupo se conservarán en esta PC como barras locales.</p>
+      <div class="sync-conflict-actions"><button id="cancelLeaveGroupBtn" class="button">Cancelar</button><button id="confirmLeaveGroupBtn" class="button danger">Desvincular esta PC</button></div>
     </div>
   </div>
   <div id="textEditorDialog" class="dialog-backdrop hidden">
