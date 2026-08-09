@@ -56,6 +56,11 @@ function buildButtonAhk(button = {}) {
   };
   if (systemActions[button.action]) return [...header, systemActions[button.action], '}', ''].join('\n');
   if (button.action === 'no_action') return [...header, '    ; Atajo reservado sin acción.', '    return', '}', ''].join('\n');
+  if (button.action === 'custom_ahk') {
+    const raw = String(button.rawAhk || '').replace(/^\s+|\s+$/g, '').split(/\r?\n/);
+    const indentation = Math.min(...raw.filter(line => line.trim()).map(line => line.match(/^\s*/)[0].length));
+    return [...header, ...raw.map(line => `    ${line.slice(Number.isFinite(indentation) ? indentation : 0)}`), '}', ''].join('\n');
+  }
 
   if (button.action === 'greeting_time') {
     const greeting = button.greeting || {};
@@ -204,6 +209,7 @@ function buildProfileAhk(profile = {}) {
     '#Requires AutoHotkey v2.0', '#SingleInstance Force', '',
     `; ZeroHK-Profile: ${metadata}`, `; Perfil generado: ${profile.name || 'Sin nombre'}`, '',
     ...settingsAhk(normalizedProfile.settings), '',
+    ...(normalizedProfile.customAhkSupport ? ['; Soporte conservado del archivo importado', normalizedProfile.customAhkSupport, ''] : []),
     ...(Array.isArray(profile.buttons) ? profile.buttons : []).map(buildButtonAhk),
     helpers(), ''
   ].join('\n');
@@ -325,8 +331,57 @@ function ahkCallArguments(body, functionName) {
 }
 
 function assignedAhkExpression(body, variableName) {
-  const match = new RegExp(`^\\s*${variableName}\\s*:=\\s*(.+(?:\\r?\\n\\s*\\..+)*)`, 'im').exec(body);
-  return match?.[1] || '';
+  const escaped = variableName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const initial = new RegExp(`^\\s*${escaped}\\s*:=\\s*(.*)$`, 'im').exec(body);
+  if (!initial) return '';
+  if (/^"\s*$/.test(initial[1])) {
+    const continuationBody = body.slice(initial.index + initial[0].length);
+    const continuationString = /^\s*\(\s*\r?\n([\s\S]*?)\r?\n\s*\)"/m.exec(continuationBody);
+    if (continuationString) return `"${continuationString[1].replace(/"/g, '""').replace(/\r?\n/g, '`n')}"`;
+  }
+  const parts = [initial[1]];
+  const tail = body.slice(initial.index + initial[0].length);
+  const continuation = new RegExp(`^(?:\\s*\\.\\s*(.+)|\\s*${escaped}\\s*\\.=(?:\\s*)(.+))$`, 'gim');
+  let match;
+  while ((match = continuation.exec(tail))) parts.push(match[1] || match[2]);
+  return parts.join(' . ');
+}
+
+function namedAhkArrays(body, constants = {}) {
+  const arrays = [];
+  const pattern = /\b([A-Za-z_][A-Za-z0-9_]*)\s*:=\s*\[/gi;
+  let match;
+  while ((match = pattern.exec(body))) {
+    const openIndex = match.index + match[0].lastIndexOf('[');
+    const closeIndex = findAhkClosing(body, openIndex, '[', ']');
+    if (closeIndex < 0) break;
+    arrays.push({
+      name: match[1],
+      values: splitAhkArray(body.slice(openIndex + 1, closeIndex))
+        .map(value => ahkArrayEntryToTemplate(value, constants)).filter(value => value !== '')
+    });
+    pattern.lastIndex = closeIndex + 1;
+  }
+  return arrays;
+}
+
+function inferredMessageTemplate(body, constants = {}, arrays = []) {
+  const sink = /\bA_Clipboard\s*:=\s*([A-Za-z_][A-Za-z0-9_]*)\b/gi;
+  const candidates = [];
+  let match;
+  while ((match = sink.exec(body))) {
+    if (!/^(?:oldClip|oldClipboard)$/i.test(match[1])) candidates.push(match[1]);
+  }
+  candidates.push('msg', 'message', 'mensaje', 'text', 'texto');
+  for (const variable of [...new Set(candidates.map(value => value.toLowerCase()))]) {
+    const expression = assignedAhkExpression(body, variable);
+    if (!expression) continue;
+    const arrayReference = arrays.find(array => new RegExp(`\\b${array.name}\\s*\\[`, 'i').test(expression));
+    if (arrayReference?.values.length) return { variants: arrayReference.values, variable };
+    const template = ahkExpressionToTemplate(expression, constants);
+    if (template) return { variants: [template], variable };
+  }
+  return { variants: [], variable: '' };
 }
 
 function ahkCatalogHotkey(value) {
@@ -360,7 +415,7 @@ function precedingAhkLabel(source, blockIndex, hotkey) {
 
 function extractAhkHotkeyBlocks(source) {
   const blocks = [];
-  const pattern = /^([^;\s][^\r\n]*?)::\s*\{/gm;
+  const pattern = /^\s*([^;\s][^\r\n]*?)::\s*\{/gm;
   let match;
   while ((match = pattern.exec(source))) {
     const openIndex = source.indexOf('{', match.index + match[0].indexOf('::'));
@@ -375,22 +430,29 @@ function extractAhkHotkeyBlocks(source) {
 function parseLegacyAhkButton(source, block, constants = {}, catalog = {}) {
   const { hotkey, body } = block;
   const executableBody = withoutAhkComments(body);
+  const localConstants = { ...constants, previoushour: '{antes}', horainicio: '{antes}', currenthour: '{hora}', horafin: '{hora}' };
+  const clipboardAssignment = /\b([A-Za-z_][A-Za-z0-9_]*)\s*:=\s*(?:Trim\s*\(\s*)?A_Clipboard/i.exec(executableBody);
+  if (clipboardAssignment) localConstants[clipboardAssignment[1].toLowerCase()] = '{clip}';
   let label = catalog[hotkey.toLowerCase()] || precedingAhkLabel(source, block.index, hotkey);
   label = label.replace(/\s*\([^)]*(?:variante|random|portapapeles)[^)]*\)\s*$/i, '').trim() || hotkey;
   const systemAction = /\breload\b/i.test(executableBody) ? 'reload_script' : /\bexitapp\b/i.test(executableBody) ? 'exit_script'
     : /\bpause\b/i.test(executableBody) ? 'pause_script' : /\bsuspend\b/i.test(executableBody) ? 'suspend_hotkeys' : '';
   if (systemAction) return { id: '', label, hotkey, action: systemAction, autoSend: false, variants: [], imagePath: '' };
 
-  const allVariantArrays = parseAllAhkArrays(body, 'variants', constants);
-  let variants = allVariantArrays[0] || [];
+  const namedArrays = namedAhkArrays(body, localConstants);
+  const availableArrays = [...namedArrays, ...namedAhkArrays(source, localConstants)
+    .filter(globalArray => !namedArrays.some(localArray => localArray.name.toLowerCase() === globalArray.name.toLowerCase()))];
+  const allVariantArrays = parseAllAhkArrays(body, 'variants', localConstants);
+  let variants = (namedArrays.find(array => /^(?:variants|variantes|mensajes|messages|opciones|options|respuestas)$/i.test(array.name) && array.values.length)
+    || namedArrays.find(array => array.values.length))?.values || allVariantArrays[0] || [];
   let action = variants.length ? 'text' : 'no_action';
   let greeting;
   if (/saludos\s*\[\s*"dia"\s*\]/i.test(body) && /saludos\s*\[\s*"tarde"\s*\]/i.test(body)) {
     greeting = {
-      morning: parseAhkArray(body, 'saludos["dia"]', constants),
-      afternoon: parseAhkArray(body, 'saludos["tarde"]', constants),
-      night: parseAhkArray(body, 'saludos["noche"]', constants),
-      emojis: parseAhkArray(body, 'emojis', constants),
+      morning: parseAhkArray(body, 'saludos["dia"]', localConstants),
+      afternoon: parseAhkArray(body, 'saludos["tarde"]', localConstants),
+      night: parseAhkArray(body, 'saludos["noche"]', localConstants),
+      emojis: parseAhkArray(body, 'emojis', localConstants),
       emojiProbability: numberInRange(body.match(/emojiProb\s*:=\s*(\d+)/i)?.[1], 80, 0, 100)
     };
     action = 'greeting_time';
@@ -409,14 +471,19 @@ function parseLegacyAhkButton(source, block, constants = {}, catalog = {}) {
   if (/user\s*\.\s*"\s*"\s*\.\s*confirmation/i.test(executableBody)) variants = variants.map(value => `{clip} ${value}`);
   if (!variants.length && action !== 'greeting_time') {
     const messageExpression = assignedAhkExpression(body, 'msg');
-    const message = ahkExpressionToTemplate(messageExpression, constants);
+    const message = ahkExpressionToTemplate(messageExpression, localConstants);
     const pasteArguments = ahkCallArguments(body, 'PasteMessage');
     const sendTextArguments = ahkCallArguments(body, 'SendText');
-    const directExpression = pasteArguments[0] || sendTextArguments[0] || '';
-    const direct = /^(?:msg|saludo)$/i.test(directExpression.trim()) ? message : ahkExpressionToTemplate(directExpression, constants);
+    const secureArguments = ahkCallArguments(body, 'sendSecure');
+    const directExpression = pasteArguments[0] || sendTextArguments[0] || secureArguments[0] || '';
+    const direct = /^(?:msg|saludo)$/i.test(directExpression.trim()) ? message : ahkExpressionToTemplate(directExpression, localConstants);
     if (direct) { variants = [direct]; action = 'text'; }
+    if (!variants.length) {
+      const inferred = inferredMessageTemplate(executableBody, localConstants, availableArrays);
+      if (inferred.variants.length) { variants = inferred.variants; action = 'text'; }
+    }
   }
-  const imagePath = body.match(/imagePath\s*:=\s*"((?:[^"]|"")*)"/i)?.[1];
+  const imagePath = body.match(/(?:imagePath|rutaImagen|imagenRuta|rutaImagenCompleta)\s*:=\s*"((?:[^"]|"")*)"/i)?.[1];
   if (imagePath !== undefined) action = 'image_text';
   const autoSend = /(?:sendRandomVariant|sendRandomVariantWithPrefix|sendText|SendVariant|PasteMessage)\s*\([^\r\n]*,\s*true\s*\)/i.test(executableBody)
     || /Send\s*\(\s*"\{Enter\}"\s*\)/i.test(executableBody)
@@ -424,7 +491,27 @@ function parseLegacyAhkButton(source, block, constants = {}, catalog = {}) {
   const usesLegacySender = /(?:sendRandomVariant|sendRandomVariantWithPrefix|sendText)\s*\(/i.test(executableBody);
   const ctrlEnterPattern = /Send\s*\(\s*"\{Ctrl down\}"\s*\)[\s\S]*?Send\s*\(\s*"\{Enter\}"\s*\)[\s\S]*?Send\s*\(\s*"\{Ctrl up\}"\s*\)/i;
   const autoSendMode = ctrlEnterPattern.test(body) || (usesLegacySender && ctrlEnterPattern.test(source)) ? 'ctrl_enter' : 'enter';
-  return { id: '', label, hotkey, action, autoSend, autoSendMode, variants, imagePath: imagePath === undefined ? '' : unescapeAhk(imagePath), ...(greeting ? { greeting } : {}) };
+  const meaningfulBody = withoutAhkComments(body).replace(/\breturn\b/gi, '').trim();
+  const recognizedEmptyMessage = namedArrays.some(array => array.values.length === 0)
+    && /\b(?:msg|message|mensaje|text|texto)\s*:=/i.test(executableBody)
+    && /(?:A_Clipboard\s*:=|sendSecure\s*\(|Send\s*\(\s*"\^v")/i.test(executableBody);
+  const recognizedEmptyAssignment = /\b(?:msg|message|mensaje|text|texto)\s*:=\s*""/i.test(executableBody)
+    && /(?:A_Clipboard\s*:=|sendSecure\s*\(|Send\s*\(\s*"\^v")/i.test(executableBody);
+  const complexAutomation = /\b(?:KeyWait|InputBox)\b/i.test(executableBody);
+  if (complexAutomation) action = 'custom_ahk';
+  else if (action === 'no_action' && meaningfulBody && !recognizedEmptyMessage && !recognizedEmptyAssignment) action = 'custom_ahk';
+  return { id: '', label, hotkey, action, autoSend, autoSendMode, variants, imagePath: imagePath === undefined ? '' : unescapeAhk(imagePath), ...(greeting ? { greeting } : {}), ...(action === 'custom_ahk' ? { rawAhk: body.trim() } : {}) };
+}
+
+function ahkSupportSource(source) {
+  const ranges = extractAhkHotkeyBlocks(source).map(block => {
+    const openIndex = source.indexOf('{', block.index + source.slice(block.index).indexOf('::'));
+    return [block.index, findAhkClosing(source, openIndex, '{', '}') + 1];
+  });
+  const oneLine = /^\s*[^;\s].*?::\s*(?:Reload|ExitApp)\(\)\s*$/gm; let match;
+  while ((match = oneLine.exec(source))) ranges.push([match.index, oneLine.lastIndex]);
+  let support = source; for (const [start, end] of ranges.sort((a, b) => b[0] - a[0])) support = `${support.slice(0, start)}${support.slice(end)}`;
+  return support.replace(/^\s*#(?:Requires|SingleInstance).*$/gmi, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function parseProfileAhk(content, fallbackName = 'Perfil importado') {
@@ -440,12 +527,14 @@ function parseProfileAhk(content, fallbackName = 'Perfil importado') {
   }
   const name = source.match(/^; Perfil generado: (.+)$/m)?.[1]?.trim() || fallbackName;
   const buttons = [];
-  const oneLinePattern = /^([^;\s].*?)::\s*(Reload|ExitApp)\(\)\s*$/gm;
+  const oneLinePattern = /^\s*([^;\s].*?)::\s*(Reload|ExitApp)\(\)\s*$/gm;
   let oneLine;
   while ((oneLine = oneLinePattern.exec(source))) { const hotkey = oneLine[1].trim(); buttons.push({ id: '', label: catalog[hotkey.toLowerCase()] || oneLine[2], hotkey, action: oneLine[2] === 'Reload' ? 'reload_script' : 'exit_script', variants: [], imagePath: '' }); }
   extractAhkHotkeyBlocks(source).forEach(block => buttons.push(parseLegacyAhkButton(source, block, constants, catalog)));
   if (!buttons.length) throw new Error('El archivo no contiene acciones reconocibles de ZeroHK.');
-  return { id: '', name, version: 1, settings: normalizeSettings(), buttons };
+  const profile = { id: '', name, version: 1, settings: normalizeSettings(), buttons };
+  if (buttons.some(button => button.action === 'custom_ahk')) profile.customAhkSupport = ahkSupportSource(source);
+  return profile;
 }
 
 function profileOutputPath(directory, profile = {}) {

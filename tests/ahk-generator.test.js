@@ -106,6 +106,118 @@ test('importa pares de mensajes con usuario copiado sin confundir comentarios co
   assert.equal(button.autoSend, false);
 });
 
+test('importa msg iniciado en otra línea y variables de portapapeles personalizadas', () => {
+  const source = `F8:: {
+    previousHour := FormatTime(DateAdd(A_Now, -1, "Hours"), "HH")
+    currentHour := FormatTime(A_Now, "HH")
+    msg :=
+      "REPORTE\`n"
+      . previousHour ":00 a " currentHour ":00"
+    sendSecure(msg)
+  }
+  +z:: {
+    usuario := Trim(A_Clipboard)
+    msg := "L " usuario " 🟣"
+    sendSecure(msg)
+  }`;
+  const buttons = parseProfileAhk(source, 'TRBT').buttons;
+  assert.equal(buttons[0].variants[0], 'REPORTE{nl}{antes}:00 a {hora}:00');
+  assert.equal(buttons[1].variants[0], 'L {clip} 🟣');
+});
+
+test('conserva código AHK desconocido y sus funciones auxiliares', () => {
+  const source = `#Requires AutoHotkey v2.0
+CustomHelper(value) {
+  MsgBox(value)
+}
++y:: {
+  CustomHelper("Mensaje especial")
+}`;
+  const profile = parseProfileAhk(source, 'Personalizado');
+  assert.equal(profile.buttons[0].action, 'custom_ahk');
+  assert.match(profile.buttons[0].rawAhk, /CustomHelper\("Mensaje especial"\)/);
+  assert.match(profile.customAhkSupport, /CustomHelper\(value\)/);
+  assert.doesNotMatch(profile.customAhkSupport, /\+y::/);
+  const generated = buildProfileAhk(profile);
+  assert.match(generated, /CustomHelper\(value\)/);
+  assert.match(generated, /\+y:: \{[\s\S]*CustomHelper\("Mensaje especial"\)/);
+});
+
+test('mantiene como reservado un bloque realmente vacío', () => {
+  const profile = parseProfileAhk('+Backspace:: {\n  ; Sin mensaje por ahora\n  return\n}', 'Vacío');
+  assert.equal(profile.buttons[0].action, 'no_action');
+});
+
+test('reconoce alias, arreglos globales, portapapeles y cadenas de continuación', () => {
+  const source = `
+mensajes := ["Uno", "Dos"]
++y:: {
+  indice := Random(1, mensajes.Length)
+  msg := mensajes[indice]
+  A_Clipboard := msg
+  Send "^v"
+}
+F9:: {
+  texto := "
+  (
+  Primera línea
+  Segunda línea
+  )"
+  A_Clipboard := texto
+  Send("^v")
+}
+F10:: {
+  mensaje := "Hola"
+  mensaje .= " mundo"
+  A_Clipboard := mensaje
+  Send("^v")
+}`;
+  const buttons = parseProfileAhk(source, 'Variantes').buttons;
+  assert.deepEqual(buttons.map(button => button.action), ['text', 'text', 'text']);
+  assert.deepEqual(buttons[0].variants, ['Uno', 'Dos']);
+  assert.equal(buttons[1].variants[0], '  Primera línea{nl}  Segunda línea');
+  assert.equal(buttons[2].variants[0], 'Hola mundo');
+});
+
+test('reconoce rutas y mensajes en español y reserva catálogos vacíos', () => {
+  const source = `
++d:: {
+  rutaImagen := "C:\\imagenes\\retiros.png"
+  mensaje := "Primera"
+  mensaje .= "\`nSegunda"
+  A_Clipboard := mensaje
+  Send("^v")
+}
+F12:: {
+  opciones := []
+  msg := opciones[Random(1, opciones.Length)]
+  A_Clipboard := msg
+  Send("^v")
+}`;
+  const buttons = parseProfileAhk(source, 'Español').buttons;
+  assert.equal(buttons[0].action, 'image_text');
+  assert.equal(buttons[0].imagePath, 'C:\\imagenes\\retiros.png');
+  assert.equal(buttons[0].variants[0], 'Primera{nl}Segunda');
+  assert.equal(buttons[1].action, 'no_action');
+});
+
+test('conserva automatizaciones interactivas aunque utilicen el portapapeles', () => {
+  const source = `XButton1:: {
+    KeyWait "XButton1"
+    A_Clipboard := ""
+    Send "^c"
+    if !ClipWait(2) {
+      ToolTip "No se copió nada"
+      return
+    }
+    usuario := Trim(A_Clipboard)
+    ToolTip usuario
+  }`;
+  const button = parseProfileAhk(source, 'Interactivo').buttons[0];
+  assert.equal(button.action, 'custom_ahk');
+  assert.match(button.rawAhk, /KeyWait/);
+});
+
 test('genera acciones nativas de control AutoHotkey', () => {
   const actions = [
     ['reload_script', 'Reload()'],

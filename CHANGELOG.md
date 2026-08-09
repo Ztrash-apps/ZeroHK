@@ -1,5 +1,18 @@
 # Historial de cambios
 
+## 0.2.13 - 2026-08-09
+
+### Reconocimiento estructural de barras AHK
+
+- Analiza arreglos y catálogos con nombres como `variants`, `variantes`, `mensajes`, `opciones` y `respuestas`.
+- Sigue mensajes asignados a `msg`, `message`, `mensaje`, `text` o `texto` hasta su envío mediante el portapapeles.
+- Importa cadenas concatenadas con `.=` y cadenas multilínea de continuación de AutoHotkey.
+- Reconoce rutas de imagen expresadas como `imagePath`, `rutaImagen`, `imagenRuta` o `rutaImagenCompleta`.
+- Distingue catálogos vacíos y mensajes vacíos como atajos reservados sin acción.
+- Conserva como código AHK personalizado las automatizaciones interactivas que no pueden representarse visualmente sin alterar su funcionamiento.
+- Añade casos de compatibilidad sintéticos para alias, arreglos globales, rutas en español, portapapeles y automatizaciones interactivas.
+- Valida la importación y regeneración completa de las barras SPINWIN, OASIS, PLATII, SLOTEAMOS, TITO y TRBT.
+
 ## 0.2.12 - 2026-08-09
 
 ### Importador AHK ampliado
