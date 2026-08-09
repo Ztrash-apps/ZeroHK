@@ -71,3 +71,12 @@ test('inicia con Windows y permanece en la bandeja del sistema', () => {
   assert.match(main, /Salir completamente/);
   assert.match(main, /for \(const profileId of \[\.\.\.runningProfiles\.keys\(\)\]\) stopProfileRuntime\(profileId\)/);
 });
+
+test('impide abrir una segunda instancia y enfoca la ventana existente', () => {
+  const main = fs.readFileSync('main.js', 'utf8');
+  assert.match(main, /app\.requestSingleInstanceLock\(\)/);
+  assert.match(main, /if \(!hasSingleInstanceLock\)[\s\S]*app\.quit\(\)/);
+  assert.match(main, /app\.on\('second-instance',[\s\S]*showMainWindow\(\)/);
+  assert.match(main, /mainWindow\.isMinimized\(\).*mainWindow\.restore\(\)/);
+  assert.match(main, /mainWindow\.show\(\)[\s\S]*mainWindow\.focus\(\)/);
+});

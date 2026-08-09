@@ -17,6 +17,18 @@ let updaterController;
 let syncService;
 let tray;
 let isQuitting = false;
+let pendingSecondInstance = false;
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+
+if (!hasSingleInstanceLock) {
+  isQuitting = true;
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!app.isReady()) { pendingSecondInstance = true; return; }
+    showMainWindow();
+  });
+}
 
 function showMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) createWindow();
@@ -155,6 +167,7 @@ function createWindow() {
 
 app.setName('ZeroHK');
 app.whenReady().then(() => {
+  if (!hasSingleInstanceLock) return;
   Menu.setApplicationMenu(null);
   app.setAppUserModelId('com.ztrash.zerohk');
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--hidden'] });
@@ -176,6 +189,7 @@ app.whenReady().then(() => {
   });
   updaterController.startAutomaticChecks();
   syncService.initialize();
+  if (pendingSecondInstance) { pendingSecondInstance = false; showMainWindow(); }
   app.on('activate', showMainWindow);
 });
 app.on('window-all-closed', () => {});

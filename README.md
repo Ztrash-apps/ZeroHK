@@ -13,6 +13,7 @@ ZeroHK permite configurar atajos sin escribir código AHK manualmente. Cada perf
 - Generar, iniciar, recargar, pausar, reanudar y cerrar scripts AHK desde la aplicación.
 - Cerrar automáticamente el AHK administrado anterior al iniciar otro perfil.
 - Mantener ZeroHK en segundo plano mediante la bandeja del sistema e iniciarlo con Windows.
+- Mantener una sola instancia: al abrir ZeroHK nuevamente, restaura y enfoca la ventana existente.
 - Elegir temas visuales inspirados en ZeroOne, con identidad y colores adaptados al tema.
 - Buscar actualizaciones desde GitHub Releases e instalarlas desde la app.
 
