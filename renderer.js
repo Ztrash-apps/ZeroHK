@@ -666,7 +666,9 @@ async function save(showMessage = true, options = {}) {
   const profile = currentProfile();
   if (profile) profile.version = (profile.version || 0) + 1;
   try {
-    await window.api.saveProfiles(state, options); setDirty(false); if (showMessage) showToast('Cambios guardados correctamente.'); return true;
+    const result = await window.api.saveProfiles(state, options); setDirty(false);
+    if (showMessage) showToast(result?.sync?.imageCount ? `${result.sync.imageCount} imagen${result.sync.imageCount === 1 ? '' : 'es'} sincronizada${result.sync.imageCount === 1 ? '' : 's'} correctamente.` : 'Cambios guardados correctamente.');
+    return true;
   } catch (error) {
     if (/Otra PC modificó|CONFLICT/i.test(error.message || '')) {
       try { const remote = await window.api.pullSyncState(); pendingRemoteState = remote.state; $('syncConflictDialog').classList.remove('hidden'); } catch {}

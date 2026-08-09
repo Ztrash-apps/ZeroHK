@@ -209,8 +209,8 @@ ipcMain.handle('profiles:load', async () => {
 
 ipcMain.handle('profiles:save', async (_event, payload, options = {}) => {
   const safePayload = writeProfilesData(payload);
-  if (syncService?.device.groups?.length) await syncService.pushLocal(safePayload, options);
-  return { ok: true };
+  const sync = syncService?.device.groups?.length ? await syncService.pushLocal(safePayload, options) : null;
+  return { ok: true, sync };
 });
 
 ipcMain.handle('sync:get-status', async () => syncService.refreshStatus());

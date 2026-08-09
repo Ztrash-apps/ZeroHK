@@ -1,5 +1,15 @@
 # Historial de cambios
 
+## 0.2.11 - 2026-08-09
+
+### Subida fiable de imágenes
+
+- Espera a que termine una sincronización activa antes de guardar cambios nuevos.
+- Comprueba que cada imagen referenciada exista realmente en Supabase Storage.
+- Vuelve a subir automáticamente una imagen cuando el bucket está vacío o falta el objeto esperado.
+- Evita indicar que el guardado fue correcto cuando la sincronización no pudo ejecutarse.
+- Confirma visualmente cuántas imágenes quedaron sincronizadas.
+
 ## 0.2.10 - 2026-08-09
 
 ### Imágenes sincronizadas

@@ -142,22 +142,32 @@ class ZeroHKSyncService {
   async remoteRows() { const ids = this.device.groups.map(group => group.id); if (!ids.length) return []; const result = await this.client.from('zerohk_group_bars').select('group_id,profile_id,button_id,profile_data,button_data,revision,updated_by,updated_at,deleted_at').in('group_id', ids); if (result.error) throw syncError(result.error, 'No se pudieron descargar las barras del grupo.'); return result.data || []; }
   async cloudButton(groupId, profileId, button) {
     const cloud = { ...button };
-    if (button.action !== 'image_text') return cloud;
+    if (button.action !== 'image_text') return { button: cloud, image: false, uploaded: false };
     const localPath = typeof button.imagePath === 'string' ? button.imagePath : '';
     if (localPath && fs.existsSync(localPath)) {
       const content = fs.readFileSync(localPath);
       const objectPath = imageStorageObjectPath(groupId, profileId, button.id, localPath, content);
-      if (button.imageStoragePath !== objectPath) {
+      let shouldUpload = button.imageStoragePath !== objectPath;
+      if (!shouldUpload) {
+        const folder = path.posix.dirname(objectPath); const objectName = path.posix.basename(objectPath);
+        const listing = await this.client.storage.from('zerohk-images').list(folder, { search: objectName, limit: 2 });
+        if (listing.error) throw syncError(listing.error, 'No se pudo comprobar la imagen en Supabase.');
+        shouldUpload = !(listing.data || []).some(item => item.name === objectName);
+      }
+      if (shouldUpload) {
         const extension = path.extname(objectPath).toLowerCase();
-        const upload = await this.client.storage.from('zerohk-images').upload(objectPath, content, { contentType: imageContentType(extension), upsert: false });
-        if (upload.error && !/already exists|duplicate/i.test(upload.error.message || '')) throw syncError(upload.error, 'No se pudo subir la imagen a Supabase.');
+        const upload = await this.client.storage.from('zerohk-images').upload(objectPath, content, { contentType: imageContentType(extension), upsert: true });
+        if (upload.error) throw syncError(upload.error, 'No se pudo subir la imagen a Supabase.');
         button.imageStoragePath = objectPath;
       }
       cloud.imageStoragePath = objectPath;
       cloud.imageName = path.basename(localPath);
+      cloud.imagePath = '';
+      return { button: cloud, image: true, uploaded: shouldUpload };
     }
+    if (!button.imageStoragePath) throw new Error(`No se encontró la imagen local de “${button.label || 'esta barra'}”.`);
     cloud.imagePath = '';
-    return cloud;
+    return { button: cloud, image: true, uploaded: false };
   }
   async hydrateRemoteImages(rows) {
     for (const row of rows || []) {
@@ -182,18 +192,27 @@ class ZeroHKSyncService {
   rememberRows(rows) { for (const row of rows) this.device.revisions[barKey(row.group_id, row.profile_id, row.button_id)] = row.revision; this.device.knownBars = rows.filter(row => !row.deleted_at).map(row => barKey(row.group_id, row.profile_id, row.button_id)); this.saveDevice(); }
   async pullRemote() { if (this.syncing) return this.readLocal(); this.syncing = true; try { const rows = await this.hydrateRemoteImages(await this.remoteRows()); const next = mergeGroupRows(this.readLocal(), rows); this.rememberRows(rows); this.writeLocal(next); return next; } finally { this.syncing = false; } }
   async pushLocal(payload, { force = false } = {}) {
-    if (!this.device.groups.length || this.syncing) return; this.syncing = true;
+    if (!this.device.groups.length) return null;
+    const waitStarted = Date.now();
+    while (this.syncing && Date.now() - waitStarted < 10000) await new Promise(resolve => setTimeout(resolve, 50));
+    if (this.syncing) throw new Error('La sincronización sigue ocupada. Intentá guardar nuevamente.');
+    this.syncing = true;
+    let imageCount = 0; let uploadedImages = 0; let sharedProfiles = 0;
     try {
       this.emit('syncing', 'Subiendo cambios…');
       if (force) this.rememberRows(await this.remoteRows());
       const validGroups = new Set(this.device.groups.map(group => group.id)); const intended = new Set();
-      for (const profile of payload?.profiles || []) for (const button of profile.buttons || []) {
+      for (const profile of payload?.profiles || []) {
         const groupId = profileDestination(profile); if (!groupId || !validGroups.has(groupId)) continue;
+        sharedProfiles += 1;
+        for (const button of profile.buttons || []) {
         const key = barKey(groupId, profile.id, button.id); intended.add(key);
-        const cloudButton = await this.cloudButton(groupId, profile.id, button);
-        const result = await this.client.rpc('zerohk_put_group_bar', { p_device_id: this.device.id, p_group_id: groupId, p_profile_id: profile.id, p_button_id: button.id, p_profile_data: profileMetadata(profile), p_button_data: cloudButton, p_expected_revision: this.device.revisions[key] ?? null });
+        const cloud = await this.cloudButton(groupId, profile.id, button);
+        if (cloud.image) imageCount += 1; if (cloud.uploaded) uploadedImages += 1;
+        const result = await this.client.rpc('zerohk_put_group_bar', { p_device_id: this.device.id, p_group_id: groupId, p_profile_id: profile.id, p_button_id: button.id, p_profile_data: profileMetadata(profile), p_button_data: cloud.button, p_expected_revision: this.device.revisions[key] ?? null });
         if (result.error) throw Object.assign(new Error(result.error.message === 'CONFLICT' ? `Otra PC modificó “${button.label || 'esta barra'}”. Elegí qué versión conservar.` : result.error.message), { code: result.error.message === 'CONFLICT' ? 'SYNC_CONFLICT' : undefined });
         this.device.revisions[key] = result.data.revision;
+        }
       }
       for (const key of this.device.knownBars || []) {
         if (intended.has(key)) continue; const [groupId, profileId, buttonId] = key.split(':');
@@ -201,6 +220,7 @@ class ZeroHKSyncService {
         if (result.error) throw Object.assign(new Error(result.error.message === 'CONFLICT' ? 'Otra PC modificó una barra que intentaste retirar del grupo.' : result.error.message), { code: result.error.message === 'CONFLICT' ? 'SYNC_CONFLICT' : undefined });
       }
       this.device.knownBars = [...intended]; this.saveDevice(); this.writeLocal(payload); this.emit('synced', 'Cambios e imágenes sincronizados por grupo');
+      return { sharedProfiles, imageCount, uploadedImages };
     } catch (error) { this.emit(error.code === 'SYNC_CONFLICT' ? 'conflict' : 'error', error.message); throw error; } finally { this.syncing = false; }
   }
   subscribe() { if (this.channel) return; this.channel = this.client.channel(`zerohk-groups:${this.device.id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'zerohk_group_bars' }, async payload => { if (payload.new?.updated_by === this.device.id) return; try { const next = await this.pullRemote(); this.emit('remote', 'Cambios recibidos de otro equipo', { state: next }); } catch (error) { this.emit('error', error.message); } }).subscribe(); }

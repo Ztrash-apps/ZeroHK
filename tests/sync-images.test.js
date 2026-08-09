@@ -1,7 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { imageStorageObjectPath } = require('../sync-service');
+const os = require('node:os');
+const path = require('node:path');
+const { ZeroHKSyncService, imageStorageObjectPath } = require('../sync-service');
 
 test('genera una ruta de Storage estable sin exponer la ruta local', () => {
   const first = imageStorageObjectPath('grupo', 'perfil', 'boton', 'C:\\Fotos\\bono.png', Buffer.from('imagen'));
@@ -21,4 +23,21 @@ test('la sincronización sube y descarga imágenes mediante el bucket privado', 
   assert.match(sql, /zerohk_is_group_member/);
   assert.match(sql, /for select to authenticated/);
   assert.match(sql, /for insert to authenticated/);
+});
+
+test('vuelve a subir una imagen si la referencia local existe pero el bucket está vacío', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'zerohk-image-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const imagePath = path.join(directory, 'bono.png'); fs.writeFileSync(imagePath, 'imagen');
+  const expected = imageStorageObjectPath('group', 'profile', 'button', imagePath, Buffer.from('imagen'));
+  let uploaded = null;
+  const service = Object.create(ZeroHKSyncService.prototype);
+  service.client = { storage: { from: () => ({
+    list: async () => ({ data: [], error: null }),
+    upload: async (objectPath) => { uploaded = objectPath; return { data: {}, error: null }; }
+  }) } };
+  const result = await service.cloudButton('group', 'profile', { id: 'button', label: 'Bono', action: 'image_text', imagePath, imageStoragePath: expected });
+  assert.equal(uploaded, expected);
+  assert.equal(result.uploaded, true);
+  assert.equal(result.button.imagePath, '');
 });
