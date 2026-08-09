@@ -1,53 +1,126 @@
-# ZeroHK 0.2
+# ZeroHK
 
-Editor local para crear, importar y controlar perfiles compatibles con AutoHotkey v2.
+Editor de escritorio para crear, importar, ejecutar y sincronizar barras de automatización compatibles con **AutoHotkey v2**.
 
-## Ejecutar
+ZeroHK permite configurar atajos sin escribir código AHK manualmente. Cada perfil conserva sus propias acciones, tiempos, apariencia y comportamiento de envío.
 
-Abrí `start.bat` o ejecutá `npm start`.
+## Funciones principales
 
-## Funciones
+- Crear varios perfiles y buscar rápidamente una barra.
+- Añadir acciones nuevas siempre al inicio de la lista.
+- Capturar teclas, combinaciones y botones del mouse, incluidos botones laterales y entradas adicionales reconocidas por Windows.
+- Importar perfiles `.ahk` existentes o perfiles `.json` de ZeroHK.
+- Generar, iniciar, recargar, pausar, reanudar y cerrar scripts AHK desde la aplicación.
+- Cerrar automáticamente el AHK administrado anterior al iniciar otro perfil.
+- Mantener ZeroHK en segundo plano mediante la bandeja del sistema e iniciarlo con Windows.
+- Elegir temas visuales inspirados en ZeroOne, con identidad y colores adaptados al tema.
+- Buscar actualizaciones desde GitHub Releases e instalarlas desde la app.
 
-- Crear perfiles con acciones de texto o imagen + texto.
-- Importar perfiles `.ahk` generados por ZeroHK o perfiles `.json`.
-- Generar el archivo AHK.
-- Iniciar el AHK directamente desde ZeroHK.
-- Pausar, reanudar o cerrar únicamente el proceso iniciado para ese perfil.
-- Elegir entre los temas EVA-01, EVA-00, EVA-02, EVA-05, EVA-13 y Rei.
+## Acciones disponibles
 
-Los perfiles se guardan localmente en `data/profiles.json` y los scripts en `generated`.
+- Enviar una variante de texto al azar.
+- Pegar una imagen y después escribir texto.
+- Crear saludos según la hora con emojis configurables.
+- Recargar el script (`Reload`).
+- Cerrar el script (`ExitApp`).
+- Pausar o reanudar el script (`Pause`).
+- Suspender o activar sus atajos (`Suspend`).
+- Reservar un atajo sin asignarle una acción.
 
-## Instalador y actualizaciones
+En las acciones de contenido, el envío automático se configura de forma individual y puede usar `Enter` o `Ctrl + Enter`.
 
-ZeroHK usa `electron-updater` y las Releases de `Ztrash-apps/ZeroHK`. El actualizador sólo se activa en una instalación empaquetada; al ejecutar `npm start` muestra **Modo desarrollo**.
+## Variables rápidas
 
-Para construir un instalador local sin publicarlo:
+| Variable | Resultado |
+| --- | --- |
+| `{clip}` | Texto actual del portapapeles |
+| `{hora}` | Hora actual en formato `HH:00` |
+| `{antes}` | Hora anterior en formato `HH:00` |
+| `{hm}` | Hora y minuto actuales |
+| `{hma}` | Hora y minuto de una hora antes |
+| `{nl}` | Salto de línea dentro del mismo mensaje |
+
+El editor ampliado permite trabajar cómodamente con textos largos. Al seleccionar una palabra o frase y pulsar `Ctrl + F2`, se pueden reemplazar todas sus coincidencias dentro de la acción.
+
+## Portapapeles y tiempos
+
+Cada perfil permite elegir entre pegado seguro con `Ctrl + V` o escritura directa con `SendText`, además de ajustar por separado:
+
+- espera previa al pegado;
+- retrasos mínimo y máximo del texto;
+- espera para cargar y pegar imágenes;
+- pausa entre imagen y texto;
+- espera antes de restaurar el portapapeles.
+
+El modo de portapapeles espera a que Windows confirme el contenido y restaura lo que el usuario tenía copiado, reduciendo errores cuando el equipo está lento.
+
+## Sincronización entre PCs
+
+ZeroHK puede sincronizar perfiles mediante Supabase. La primera PC genera un código temporal de un solo uso y la segunda lo introduce para incorporarse al mismo espacio de trabajo. El código muestra su vencimiento y los cambios posteriores se envían a los equipos vinculados.
+
+La configuración del cliente usa una URL y una clave **publicable** de Supabase. Nunca se debe incluir una clave `service_role` en esta aplicación.
+
+Para preparar una instancia nueva de Supabase:
+
+1. Crear un proyecto y habilitar los inicios de sesión anónimos en Authentication.
+2. Ejecutar [`supabase/zerohk-sync.sql`](supabase/zerohk-sync.sql) en el SQL Editor.
+3. Ejecutar [`supabase/zerohk-sync-update.sql`](supabase/zerohk-sync-update.sql) para habilitar la eliminación sincronizada.
+4. Configurar la URL base y la clave publicable en `sync-service.js`.
+5. Instalar la misma versión de ZeroHK en las dos PCs y vincularlas desde **Sincronizar PCs**.
+
+Actualmente se sincroniza la configuración de los perfiles. Las imágenes locales continúan referenciadas por su ruta y deben existir en cada equipo.
+
+## Desarrollo
+
+Requisitos:
+
+- Windows 10 u 11;
+- Node.js 22 o una versión LTS compatible;
+- AutoHotkey v2 para ejecutar los scripts generados.
+
+Instalación y ejecución:
 
 ```powershell
-npm run dist
+npm install
+npm start
 ```
 
-Los archivos se generan en `dist/`, incluido `latest.yml`, que permite comprobar la integridad de cada actualización.
-
-### Publicar la primera versión
-
-Después de guardar y subir estos cambios:
+Ejecutar las pruebas:
 
 ```powershell
-git tag v0.2.0
-git push origin main
-git push origin v0.2.0
+npm test
 ```
 
-La acción de GitHub ejecutará las pruebas, construirá el instalador para Windows y creará la Release automáticamente.
+Los perfiles se guardan en los datos de usuario de Electron y los scripts generados se mantienen fuera del control de versiones.
 
-### Publicar versiones siguientes
+## Compilar el instalador
+
+```powershell
+npm run build
+```
+
+El instalador NSIS se genera en `dist/`. En modo de desarrollo, el panel de actualizaciones indica **Modo desarrollo** porque `electron-updater` solamente funciona en una aplicación empaquetada.
+
+## Publicar una actualización
+
+El workflow de GitHub Actions crea una Release de Windows cada vez que se publica una etiqueta `v*`. La etiqueta debe coincidir con la versión de `package.json`.
 
 ```powershell
 npm version patch -m "Release v%s"
 git push origin main --follow-tags
 ```
 
-`npm version patch` cambia, por ejemplo, `0.2.0` a `0.2.1`. También pueden usarse `minor` o `major`. La etiqueta debe coincidir siempre con la versión de `package.json`.
+También se puede usar `minor` o `major`. No guardes tokens de GitHub, claves privadas, certificados ni archivos de entorno en el repositorio; el workflow utiliza el `GITHUB_TOKEN` temporal de GitHub Actions.
 
-No guardes tokens de GitHub en el repositorio. El workflow utiliza el `GITHUB_TOKEN` temporal proporcionado por GitHub Actions.
+## Tecnologías
+
+- Electron
+- Node.js
+- AutoHotkey v2
+- Supabase
+- electron-builder y NSIS
+- electron-updater y GitHub Releases
+
+## Licencia
+
+Proyecto privado de Ztrash-apps. Consulta `package.json` para conocer el estado actual de la licencia.

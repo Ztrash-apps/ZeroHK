@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const { buildProfileAhk, profileOutputPath, parseProfileAhk } = require('./ahk-generator');
 const { createUpdaterController } = require('./updater');
+const { ZeroHKSyncService } = require('./sync-service');
 
 const WRITABLE_DIR = app.isPackaged ? app.getPath('userData') : __dirname;
 const DATA_DIR = path.join(WRITABLE_DIR, 'data');
@@ -13,6 +14,7 @@ const GENERATED_DIR = path.join(WRITABLE_DIR, 'generated');
 const runningProfiles = new Map();
 let mainWindow;
 let updaterController;
+let syncService;
 let tray;
 let isQuitting = false;
 
@@ -40,6 +42,21 @@ function ensureData() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(GENERATED_DIR, { recursive: true });
   if (!fs.existsSync(DATA_FILE)) fs.writeFileSync(DATA_FILE, JSON.stringify({ profiles: [] }, null, 2), 'utf8');
+}
+
+function readProfilesData() {
+  ensureData();
+  try { const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); return data && Array.isArray(data.profiles) ? data : { profiles: [] }; }
+  catch { return { profiles: [] }; }
+}
+
+function writeProfilesData(payload) {
+  ensureData();
+  const safePayload = payload && Array.isArray(payload.profiles) ? payload : { profiles: [] };
+  const tempFile = `${DATA_FILE}.tmp`;
+  fs.writeFileSync(tempFile, JSON.stringify(safePayload, null, 2), 'utf8');
+  fs.renameSync(tempFile, DATA_FILE);
+  return safePayload;
 }
 
 function findAutoHotkey() {
@@ -142,6 +159,12 @@ app.whenReady().then(() => {
   app.setAppUserModelId('com.ztrash.zerohk');
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--hidden'] });
   ensureData();
+  syncService = new ZeroHKSyncService({
+    dataDir: DATA_DIR,
+    readLocal: readProfilesData,
+    writeLocal: writeProfilesData,
+    notify: value => { if (!mainWindow?.isDestroyed()) mainWindow.webContents.send('sync:status', value); }
+  });
   createWindow();
   createTray();
   updaterController = createUpdaterController({
@@ -152,6 +175,7 @@ app.whenReady().then(() => {
     }
   });
   updaterController.startAutomaticChecks();
+  syncService.initialize();
   app.on('activate', showMainWindow);
 });
 app.on('window-all-closed', () => {});
@@ -166,19 +190,18 @@ ipcMain.handle('update:download', async () => updaterController.download());
 ipcMain.handle('update:install', async () => updaterController.install());
 
 ipcMain.handle('profiles:load', async () => {
-  ensureData();
-  try { const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); return data && Array.isArray(data.profiles) ? data : { profiles: [] }; }
-  catch (error) { throw new Error(`No se pudieron cargar los perfiles: ${error.message}`); }
+  return readProfilesData();
 });
 
 ipcMain.handle('profiles:save', async (_event, payload) => {
-  ensureData();
-  const safePayload = payload && Array.isArray(payload.profiles) ? payload : { profiles: [] };
-  const tempFile = `${DATA_FILE}.tmp`;
-  fs.writeFileSync(tempFile, JSON.stringify(safePayload, null, 2), 'utf8');
-  fs.renameSync(tempFile, DATA_FILE);
+  const safePayload = writeProfilesData(payload);
+  if (syncService?.device.workspaceId) await syncService.pushLocal(safePayload);
   return { ok: true };
 });
+
+ipcMain.handle('sync:get-status', async () => syncService.getStatus());
+ipcMain.handle('sync:create-code', async () => syncService.createCode());
+ipcMain.handle('sync:join', async (_event, code) => syncService.join(code));
 
 ipcMain.handle('profile:export-ahk', async (_event, profile) => ({ ok: true, path: writeProfile(profile) }));
 ipcMain.handle('profile:delete-ahk', async (_event, profile) => {

@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="styles-keyboard-controls.css">
   <link rel="stylesheet" href="styles-selects.css">
   <link rel="stylesheet" href="styles-update.css">
+  <link rel="stylesheet" href="styles-sync.css">
+  <link rel="stylesheet" href="styles-sync-code.css">
   <link rel="stylesheet" href="styles-settings.css">
   <link rel="stylesheet" href="styles-variables.css">
   <link rel="stylesheet" href="styles-dynamic-actions.css">
@@ -25,12 +27,12 @@
       <button id="newProfileBtn" class="button primary wide">＋ Nuevo perfil</button>
       <button id="importBtn" class="button wide import-button">⇩ Importar archivo</button>
       <div id="profilesList" class="profiles-list"></div>
+      <button id="syncDevicesBtn" class="button wide sync-sidebar-button"><span class="sync-sidebar-icon">⛓</span><span class="sync-sidebar-copy"><strong id="syncSidebarTitle">Sincronizar PCs</strong><small><i class="status-dot"></i> <span id="syncSidebarDetail">Guardado local · Todo queda en tu PC</span></small></span></button>
       <section id="updateCard" class="update-card" data-status="starting">
         <div class="update-heading"><span class="update-icon">↻</span><div><strong id="updateTitle">Actualizaciones</strong><small id="updateDetail">Preparando actualizador…</small></div></div>
         <div id="updateProgress" class="update-progress hidden"><span id="updateProgressBar"></span></div>
         <button id="updateActionBtn" class="button wide" disabled>Esperá…</button>
       </section>
-      <div class="sidebar-footer"><span class="status-dot"></span><div><strong>Guardado local</strong><small>Todo queda en tu PC</small></div></div>
     </aside>
 
     <main class="workspace">
@@ -98,6 +100,16 @@
     </main>
   </div>
   <div id="toast" class="toast" role="status"></div>
+  <div id="syncDialog" class="dialog-backdrop hidden">
+    <div class="sync-dialog panel" role="dialog" aria-modal="true" aria-labelledby="syncDialogTitle">
+      <div class="sync-dialog-heading"><div><span class="eyebrow">SINCRONIZACIÓN</span><h2 id="syncDialogTitle">Conectar tus PCs</h2><p>Tus barras seguirán guardadas localmente y se copiarán de forma segura entre tus equipos.</p></div><button id="closeSyncDialogBtn" class="icon-button" aria-label="Cerrar">✕</button></div>
+      <div class="sync-local-status"><span class="status-dot"></span><div><strong>Guardado local activo</strong><small>La conexión con Supabase todavía no está configurada.</small></div></div>
+      <div class="sync-mode-grid"><button class="sync-mode-card active" type="button" data-sync-mode="create"><span class="sync-mode-icon">＋</span><strong>Primera PC</strong><small>Generá un código temporal para vincular otro equipo.</small></button><button class="sync-mode-card" type="button" data-sync-mode="join"><span class="sync-mode-icon">⌨</span><strong>Conectar esta PC</strong><small>Introducí el código generado en tu equipo principal.</small></button></div>
+      <section id="syncCreatePanel" class="sync-mode-panel"><span id="syncGeneratedCode" class="sync-code-placeholder">ZHK · · · · · ·</span><div class="sync-expiry"><div class="sync-expiry-meta"><span id="syncExpiryLabel">Generá un código temporal</span><strong id="syncExpiryTime">05:00</strong></div><div class="sync-expiry-track"><span id="syncExpiryBar"></span></div></div><p id="syncCodeHint">Código local de preparación; será vinculable cuando configuremos Supabase.</p><button id="generatePairCodeBtn" class="button primary">Generar código</button></section>
+      <section id="syncJoinPanel" class="sync-mode-panel hidden"><label for="syncPairCode">Código de vinculación</label><input id="syncPairCode" maxlength="11" placeholder="ZHK-482-917" autocomplete="one-time-code"><p id="syncJoinHint">El código será de un solo uso y tendrá vencimiento.</p><button id="joinSyncBtn" class="button primary" disabled>Conectar esta PC</button></section>
+      <div class="sync-dialog-footer"><span id="syncConnectionDetail">Conexión segura con Supabase configurada.</span><button id="cancelSyncDialogBtn" class="button">Cerrar</button></div>
+    </div>
+  </div>
   <div id="textEditorDialog" class="dialog-backdrop hidden">
     <div class="text-editor-dialog panel" role="dialog" aria-modal="true" aria-labelledby="textEditorTitle">
       <div class="text-editor-heading"><div><span class="eyebrow">EDITOR AMPLIADO</span><h2 id="textEditorTitle">Editar mensajes</h2><p>Editá todo el contenido o reemplazá el mismo texto en todas sus apariciones.</p></div><button id="closeTextEditorBtn" class="icon-button" aria-label="Cerrar">✕</button></div>

@@ -12,6 +12,9 @@ const visualModifiers = { ctrl: false, alt: false, shift: false, win: false, alt
 let buttonSearchQuery = '';
 let updateState = { status: 'starting', version: '0.2.0', progress: 0 };
 let expandedEditorSource = null;
+let syncCodeExpiresAt = 0;
+let syncCodeTimer = null;
+const SYNC_CODE_LIFETIME_MS = 5 * 60 * 1000;
 const $ = id => document.getElementById(id);
 
 function newId() { return crypto.randomUUID(); }
@@ -116,6 +119,44 @@ function showToast(text, type = 'success') {
   $('toast').className = `toast show ${type}`;
   toastTimer = setTimeout(() => { $('toast').className = 'toast'; }, 2800);
 }
+
+function renderSyncCodeExpiry() {
+  const remaining = Math.max(0, syncCodeExpiresAt - Date.now());
+  const ratio = syncCodeExpiresAt ? remaining / SYNC_CODE_LIFETIME_MS : 0;
+  const seconds = Math.ceil(remaining / 1000);
+  $('syncExpiryBar').style.transform = `scaleX(${ratio})`;
+  $('syncExpiryTime').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  if (remaining > 0) { $('syncExpiryLabel').textContent = 'Código válido durante'; return; }
+  clearInterval(syncCodeTimer); syncCodeTimer = null;
+  if (syncCodeExpiresAt) {
+    $('syncGeneratedCode').textContent = 'CÓDIGO VENCIDO';
+    $('syncExpiryLabel').textContent = 'Generá uno nuevo';
+    $('syncCodeHint').textContent = 'Este código ya no puede utilizarse.';
+  }
+}
+
+async function generateSyncCode() {
+  $('generatePairCodeBtn').disabled = true;
+  $('generatePairCodeBtn').textContent = 'Generando…';
+  try {
+    const result = await window.api.createSyncCode();
+    $('syncGeneratedCode').textContent = result.code;
+    $('syncCodeHint').textContent = 'Ingresá este código en la otra PC. Solo puede utilizarse una vez.';
+    syncCodeExpiresAt = new Date(result.expires_at).getTime();
+    clearInterval(syncCodeTimer); renderSyncCodeExpiry(); syncCodeTimer = setInterval(renderSyncCodeExpiry, 250);
+  } catch (error) { showToast(error.message || 'No se pudo generar el código.', 'error'); }
+  finally { $('generatePairCodeBtn').disabled = false; $('generatePairCodeBtn').textContent = 'Generar otro código'; }
+}
+
+function renderSyncStatus(next) {
+  const linked = next?.linked === true;
+  $('syncSidebarTitle').textContent = linked ? 'PCs sincronizadas' : 'Sincronizar PCs';
+  $('syncSidebarDetail').textContent = next?.detail || (linked ? 'Sincronizado con Supabase' : 'Guardado local · Todo queda en tu PC');
+  $('syncDevicesBtn').classList.toggle('sync-linked', linked);
+  $('syncConnectionDetail').textContent = next?.status === 'error'
+    ? `Error de conexión: ${next.detail}`
+    : linked ? `Supabase conectado · Dispositivo ${next.deviceName || 'actual'}` : 'Supabase configurado · Esta PC todavía no está vinculada.';
+}
 function applyTheme(theme) {
   const selected = THEMES.includes(theme) ? theme : 'eva-01';
   document.documentElement.dataset.theme = selected;
@@ -134,6 +175,7 @@ async function load() {
     updateShell();
     updateState = await window.api.getUpdateState();
     renderUpdateState();
+    renderSyncStatus(await window.api.getSyncStatus());
   } catch (error) {
     showToast(error.message || 'No se pudieron cargar los perfiles.', 'error');
   }
@@ -529,6 +571,37 @@ $('toggleSearchBtn').onclick = () => {
 };
 $('buttonSearchInput').addEventListener('input', event => { buttonSearchQuery = event.target.value; renderButtons(); });
 $('clearButtonSearch').onclick = () => { buttonSearchQuery = ''; $('buttonSearchInput').value = ''; renderButtons(); $('buttonSearchInput').focus(); };
+$('syncDevicesBtn').onclick = () => $('syncDialog').classList.remove('hidden');
+$('closeSyncDialogBtn').onclick = () => $('syncDialog').classList.add('hidden');
+$('cancelSyncDialogBtn').onclick = () => $('syncDialog').classList.add('hidden');
+$('generatePairCodeBtn').onclick = generateSyncCode;
+$('syncPairCode').addEventListener('input', event => {
+  let value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (value.startsWith('ZHK')) value = `ZHK-${value.slice(3, 6)}${value.length > 6 ? `-${value.slice(6, 9)}` : ''}`;
+  event.target.value = value.slice(0, 11);
+  $('joinSyncBtn').disabled = !/^ZHK-\d{3}-\d{3}$/.test(event.target.value);
+});
+$('joinSyncBtn').onclick = async () => {
+  $('joinSyncBtn').disabled = true; $('joinSyncBtn').textContent = 'Conectando…';
+  try {
+    const result = await window.api.joinSyncWorkspace($('syncPairCode').value);
+    state = result.state; state.profiles.forEach(ensureProfileShape);
+    renderProfiles();
+    if (state.profiles.length) selectProfile(state.profiles[0].id); else updateShell();
+    $('syncDialog').classList.add('hidden');
+    showToast(`PC vinculada: ${result.deviceName}`);
+  } catch (error) {
+    $('syncJoinHint').textContent = error.message || 'Código inválido o vencido.';
+    showToast(error.message || 'No se pudo conectar esta PC.', 'error');
+  } finally { $('joinSyncBtn').textContent = 'Conectar esta PC'; $('joinSyncBtn').disabled = !/^ZHK-\d{3}-\d{3}$/.test($('syncPairCode').value); }
+};
+document.querySelectorAll('[data-sync-mode]').forEach(button => button.addEventListener('click', () => {
+  const joining = button.dataset.syncMode === 'join';
+  document.querySelectorAll('[data-sync-mode]').forEach(option => option.classList.toggle('active', option === button));
+  $('syncCreatePanel').classList.toggle('hidden', joining);
+  $('syncJoinPanel').classList.toggle('hidden', !joining);
+  if (joining) $('syncPairCode').focus();
+}));
 $('closeHotkeyBtn').onclick = closeHotkeyPicker;
 $('closeTextEditorBtn').onclick = closeExpandedTextEditor;
 $('cancelTextEditorBtn').onclick = closeExpandedTextEditor;
@@ -627,6 +700,14 @@ window.api.onAhkStatus(({ profileId, state: nextState }) => {
   if (profileId === selectedProfileId) renderRuntime();
 });
 window.api.onUpdateStatus(nextState => { updateState = nextState; renderUpdateState(); });
+window.api.onSyncStatus(next => {
+  renderSyncStatus(next);
+  if (!next.state) return;
+  state = next.state; state.profiles.forEach(ensureProfileShape);
+  renderProfiles();
+  if (!state.profiles.some(profile => profile.id === selectedProfileId)) selectedProfileId = state.profiles[0]?.id || null;
+  if (selectedProfileId) selectProfile(selectedProfileId); else updateShell();
+});
 $('updateActionBtn').onclick = async () => {
   const status = updateState.status;
   $('updateActionBtn').disabled = true;
