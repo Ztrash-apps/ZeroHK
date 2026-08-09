@@ -45,3 +45,12 @@ test('configura descarga manual e instalación al cerrar', () => {
   assert.equal(autoUpdater.autoInstallOnAppQuit, true);
   assert.equal(autoUpdater.allowPrerelease, false);
 });
+
+test('oculta errores técnicos de GitHub cuando falta latest.yml', () => {
+  const { controller, autoUpdater } = fixture();
+  autoUpdater.emit('error', new Error('Cannot find latest.yml: HttpError: 404 with stack and headers'));
+  const state = controller.getState();
+  assert.equal(state.status, 'error');
+  assert.equal(state.error, 'GitHub no encontró los archivos de actualización de esta versión.');
+  assert.doesNotMatch(state.error, /HttpError|headers|stack/);
+});

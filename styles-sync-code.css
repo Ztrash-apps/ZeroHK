@@ -4,3 +4,6 @@
 .sync-expiry-meta strong{color:var(--signal);font:800 10px/1 ui-monospace,Consolas,monospace}
 .sync-expiry-track{height:6px;overflow:hidden;border-radius:9px;background:color-mix(in srgb,var(--border) 36%,transparent)}
 .sync-expiry-track span{display:block;width:100%;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--accent),var(--signal));box-shadow:0 0 9px color-mix(in srgb,var(--signal) 32%,transparent);transform:scaleX(0);transform-origin:left center;transition:transform .25s linear}
+.sync-mode-panel.pairing-complete{border-color:#55d98b;background:linear-gradient(145deg,color-mix(in srgb,#55d98b 10%,var(--surface)),var(--control));box-shadow:inset 0 0 0 1px color-mix(in srgb,#55d98b 20%,transparent),0 0 24px color-mix(in srgb,#55d98b 10%,transparent)}
+.sync-mode-panel.pairing-complete .sync-code-placeholder,.sync-mode-panel.pairing-complete .sync-expiry-meta strong{color:#78e9a7}
+.sync-mode-panel.pairing-complete .sync-expiry-track span{background:#55d98b;box-shadow:0 0 10px color-mix(in srgb,#55d98b 55%,transparent)}

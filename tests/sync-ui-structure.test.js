@@ -43,3 +43,9 @@ test('genera códigos aleatorios con una barra de expiración descendente', () =
   assert.match(groupSql, /zerohk_group_random_code/);
   assert.match(renderer, /syncExpiryBar.*scaleX/); assert.match(codeStyles, /transform-origin:left center/);
 });
+test('confirma visualmente cuando otra PC utiliza el código', () => {
+  assert.match(renderer, /checkPairingConnection/);
+  assert.match(renderer, /setInterval\(checkPairingConnection, 2000\)/);
+  assert.match(renderer, /PC CONECTADA/);
+  assert.match(renderer, /has-linked-pcs/);
+});

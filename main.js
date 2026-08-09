@@ -213,7 +213,7 @@ ipcMain.handle('profiles:save', async (_event, payload, options = {}) => {
   return { ok: true };
 });
 
-ipcMain.handle('sync:get-status', async () => syncService.getStatus());
+ipcMain.handle('sync:get-status', async () => syncService.refreshStatus());
 ipcMain.handle('sync:create-code', async (_event, options) => syncService.createCode(options));
 ipcMain.handle('sync:join', async (_event, code) => syncService.join(code));
 ipcMain.handle('sync:leave-group', async (_event, groupId) => syncService.leaveGroup(groupId));

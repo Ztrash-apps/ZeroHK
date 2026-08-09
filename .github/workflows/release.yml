@@ -27,8 +27,12 @@ jobs:
       - name: Ejecutar pruebas
         run: npm test
 
-      - name: Construir y publicar Release
-        run: npm run release
+      - name: Construir instalador
+        run: npm run build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Publicar artefactos juntos
+        run: gh release create "${{ github.ref_name }}" "dist/ZeroHK-Setup-*.exe" "dist/ZeroHK-Setup-*.exe.blockmap" "dist/latest.yml" --title "ZeroHK ${{ github.ref_name }}" --generate-notes --verify-tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"

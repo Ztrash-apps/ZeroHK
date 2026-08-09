@@ -2,6 +2,20 @@ function createUpdaterController({ app, autoUpdater, send, schedule = setTimeout
   let state = { status: app.isPackaged ? 'idle' : 'development', version: app.getVersion(), progress: 0 };
   let checking = false;
 
+  function readableError(error) {
+    const message = String(error?.message || error || '');
+    if (/404|latest\.yml|Cannot find latest release artifacts/i.test(message)) {
+      return 'GitHub no encontró los archivos de actualización de esta versión.';
+    }
+    if (/sha512|checksum mismatch/i.test(message)) {
+      return 'Los archivos de la actualización no coinciden. Esperá la próxima versión.';
+    }
+    if (/network|ENOTFOUND|ECONN|TIMEDOUT|internet/i.test(message)) {
+      return 'No se pudo conectar con GitHub. Revisá tu conexión.';
+    }
+    return 'No se pudo comprobar la actualización. Intentá nuevamente más tarde.';
+  }
+
   function publish(patch) {
     state = { ...state, ...patch };
     send({ ...state });
@@ -32,7 +46,7 @@ function createUpdaterController({ app, autoUpdater, send, schedule = setTimeout
   }));
   autoUpdater.on('error', error => {
     checking = false;
-    publish({ status: 'error', error: String(error?.message || error || 'Error desconocido'), progress: 0 });
+    publish({ status: 'error', error: readableError(error), progress: 0 });
   });
 
   async function check() {
@@ -40,7 +54,7 @@ function createUpdaterController({ app, autoUpdater, send, schedule = setTimeout
     if (checking || ['downloading', 'downloaded'].includes(state.status)) return { ...state };
     checking = true;
     try { await autoUpdater.checkForUpdates(); }
-    catch (error) { checking = false; publish({ status: 'error', error: String(error?.message || error), progress: 0 }); }
+    catch (error) { checking = false; publish({ status: 'error', error: readableError(error), progress: 0 }); }
     return { ...state };
   }
 

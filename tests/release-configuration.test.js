@@ -17,4 +17,8 @@ test('GitHub Actions publica únicamente al crear etiquetas de versión', () => 
   assert.match(workflow, /permissions:\s*\r?\n\s*contents: write/);
   assert.match(workflow, /GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
   assert.match(workflow, /npm test/);
+  assert.match(workflow, /npm run build/);
+  assert.match(workflow, /gh release create/);
+  assert.match(workflow, /dist\/latest\.yml/);
+  assert.doesNotMatch(workflow, /npm run release/);
 });

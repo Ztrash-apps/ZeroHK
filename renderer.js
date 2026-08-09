@@ -14,6 +14,8 @@ let updateState = { status: 'starting', version: '0.2.0', progress: 0 };
 let expandedEditorSource = null;
 let syncCodeExpiresAt = 0;
 let syncCodeTimer = null;
+let syncPairingPollTimer = null;
+let pairingMemberIds = new Set();
 let syncGroups = [];
 let pendingRemoteState = null;
 let pairingGroupId = null;
@@ -150,11 +152,37 @@ function renderSyncCodeExpiry() {
   $('syncExpiryTime').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   if (remaining > 0) { $('syncExpiryLabel').textContent = 'Código válido durante'; return; }
   clearInterval(syncCodeTimer); syncCodeTimer = null;
+  clearInterval(syncPairingPollTimer); syncPairingPollTimer = null;
   if (syncCodeExpiresAt) {
     $('syncGeneratedCode').textContent = 'CÓDIGO VENCIDO';
     $('syncExpiryLabel').textContent = 'Generá uno nuevo';
     $('syncCodeHint').textContent = 'Este código ya no puede utilizarse.';
   }
+}
+
+function pairingMembers(groupId, groups = syncGroups) {
+  return groups.find(group => group.id === groupId)?.members || [];
+}
+
+async function checkPairingConnection() {
+  if (!pairingGroupId || Date.now() >= syncCodeExpiresAt) return;
+  try {
+    const status = await window.api.getSyncStatus();
+    const members = pairingMembers(pairingGroupId, status.groups || []);
+    const connected = members.find(member => !pairingMemberIds.has(member.id));
+    renderSyncStatus(status);
+    if (!connected) return;
+    pairingMemberIds = new Set(members.map(member => member.id));
+    clearInterval(syncCodeTimer); syncCodeTimer = null;
+    clearInterval(syncPairingPollTimer); syncPairingPollTimer = null;
+    $('syncCreatePanel').classList.add('pairing-complete');
+    $('syncGeneratedCode').textContent = 'PC CONECTADA';
+    $('syncExpiryLabel').textContent = 'Vinculación completada';
+    $('syncExpiryTime').textContent = '✓';
+    $('syncExpiryBar').style.transform = 'scaleX(1)';
+    $('syncCodeHint').textContent = `${connected.name || 'La otra PC'} ya forma parte de ${groupName(pairingGroupId)}.`;
+    showToast(`¡${connected.name || 'La otra PC'} se conectó correctamente!`);
+  } catch { /* Se reintenta mientras el código siga vigente. */ }
 }
 
 async function generateSyncCode(groupId = null) {
@@ -164,15 +192,21 @@ async function generateSyncCode(groupId = null) {
   if (groupId) { $('syncNewGroupName').value = groupName(groupId); $('syncNewGroupName').disabled = true; }
   $('generatePairCodeBtn').disabled = true;
   $('generatePairCodeBtn').textContent = 'Generando…';
+  $('syncCreatePanel').classList.remove('pairing-complete');
   try {
     const name = $('syncNewGroupName')?.value.trim() || `Grupo ${syncGroups.length + 1}`;
     const result = await window.api.createSyncCode({ groupId, name });
     pairingGroupId = result.group_id;
+    const status = await window.api.getSyncStatus();
+    renderSyncStatus(status);
+    pairingMemberIds = new Set(pairingMembers(pairingGroupId, status.groups || []).map(member => member.id));
     $('syncNewGroupName').disabled = true;
     $('syncGeneratedCode').textContent = result.code;
     $('syncCodeHint').textContent = 'Ingresá este código en la otra PC. Solo puede utilizarse una vez.';
     syncCodeExpiresAt = new Date(result.expires_at).getTime();
-    clearInterval(syncCodeTimer); renderSyncCodeExpiry(); syncCodeTimer = setInterval(renderSyncCodeExpiry, 250);
+    clearInterval(syncCodeTimer); clearInterval(syncPairingPollTimer);
+    renderSyncCodeExpiry(); syncCodeTimer = setInterval(renderSyncCodeExpiry, 250);
+    syncPairingPollTimer = setInterval(checkPairingConnection, 2000);
   } catch (error) { showToast(error.message || 'No se pudo generar el código.', 'error'); }
   finally { $('generatePairCodeBtn').disabled = false; $('generatePairCodeBtn').textContent = 'Generar otro código'; }
 }
@@ -207,7 +241,7 @@ function populateProfileSyncGroup(profile) {
 }
 function renderSyncGroups() {
   if (!$('syncGroupsList')) return;
-  $('syncGroupsList').innerHTML = syncGroups.length ? syncGroups.map(group => `<div class="sync-group-row"><div><strong>${escapeHtml(group.name)}</strong><small>${(group.members || []).map(member => escapeHtml(member.name)).join(' · ')}</small></div><div class="sync-group-actions"><button type="button" class="button" data-share-group="${escapeHtml(group.id)}">Generar código</button><button type="button" class="button danger" data-leave-group="${escapeHtml(group.id)}">Desvincular</button></div></div>`).join('') : '<div class="sync-groups-empty">Todavía no pertenecés a ningún grupo.</div>';
+  $('syncGroupsList').innerHTML = syncGroups.length ? syncGroups.map(group => { const members = group.members || []; return `<div class="sync-group-row ${members.length > 1 ? 'has-linked-pcs' : ''}"><div><span class="sync-group-title"><strong>${escapeHtml(group.name)}</strong><b>${members.length} PC${members.length === 1 ? '' : 's'}</b></span><small>${members.map(member => escapeHtml(member.name)).join(' · ')}</small></div><div class="sync-group-actions"><button type="button" class="button" data-share-group="${escapeHtml(group.id)}">Generar código</button><button type="button" class="button danger" data-leave-group="${escapeHtml(group.id)}">Desvincular</button></div></div>`; }).join('') : '<div class="sync-groups-empty">Todavía no pertenecés a ningún grupo.</div>';
   $('syncGroupsList').querySelectorAll('[data-share-group]').forEach(button => button.onclick = () => generateSyncCode(button.dataset.shareGroup));
   $('syncGroupsList').querySelectorAll('[data-leave-group]').forEach(button => button.onclick = () => {
     pendingLeaveGroupId = button.dataset.leaveGroup;
