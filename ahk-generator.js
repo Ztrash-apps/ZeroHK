@@ -210,7 +210,18 @@ function buildProfileAhk(profile = {}) {
 }
 
 function unescapeAhk(text) {
-  return String(text).replace(/`n/g, '{nl}').replace(/""/g, '"').replace(/``/g, '`');
+  return String(text).replace(/`r`n/g, '{nl}').replace(/`[rn]/g, '{nl}').replace(/""/g, '"').replace(/``/g, '`');
+}
+
+function withoutAhkComments(source) {
+  let result = ''; let quoted = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === '"') { if (quoted && source[index + 1] === '"') { result += '""'; index += 1; continue; } quoted = !quoted; result += char; continue; }
+    if (!quoted && char === ';') { while (index < source.length && source[index] !== '\n') index += 1; if (index < source.length) result += '\n'; continue; }
+    result += char;
+  }
+  return result;
 }
 
 function findAhkClosing(source, openIndex, openChar, closeChar) {
@@ -281,8 +292,17 @@ function ahkExpressionToTemplate(expression, constants = {}) {
   return parts.join('');
 }
 
+function ahkArrayEntryToTemplate(expression, constants = {}) {
+  const trimmed = expression.trim();
+  if (trimmed.startsWith('[')) {
+    const closeIndex = findAhkClosing(trimmed, 0, '[', ']');
+    if (closeIndex === trimmed.length - 1) return splitAhkArray(trimmed.slice(1, -1)).map(value => ahkExpressionToTemplate(value, constants)).filter(Boolean).join('{nl}');
+  }
+  return ahkExpressionToTemplate(expression, constants);
+}
+
 function parseAhkArray(body, assignment = 'variants', constants = {}) {
-  return splitAhkArray(ahkArrayBody(body, assignment)).map(value => ahkExpressionToTemplate(value, constants)).filter(value => value !== '');
+  return splitAhkArray(ahkArrayBody(body, assignment)).map(value => ahkArrayEntryToTemplate(value, constants)).filter(value => value !== '');
 }
 
 function parseAllAhkArrays(body, assignment = 'variants', constants = {}) {
@@ -291,7 +311,7 @@ function parseAllAhkArrays(body, assignment = 'variants', constants = {}) {
   while ((match = pattern.exec(body))) {
     const openIndex = match.index + match[0].lastIndexOf('['); const closeIndex = findAhkClosing(body, openIndex, '[', ']');
     if (closeIndex < 0) break;
-    arrays.push(splitAhkArray(body.slice(openIndex + 1, closeIndex)).map(value => ahkExpressionToTemplate(value, constants)).filter(Boolean));
+    arrays.push(splitAhkArray(body.slice(openIndex + 1, closeIndex)).map(value => ahkArrayEntryToTemplate(value, constants)).filter(Boolean));
     pattern.lastIndex = closeIndex + 1;
   }
   return arrays;
@@ -354,11 +374,11 @@ function extractAhkHotkeyBlocks(source) {
 
 function parseLegacyAhkButton(source, block, constants = {}, catalog = {}) {
   const { hotkey, body } = block;
+  const executableBody = withoutAhkComments(body);
   let label = catalog[hotkey.toLowerCase()] || precedingAhkLabel(source, block.index, hotkey);
   label = label.replace(/\s*\([^)]*(?:variante|random|portapapeles)[^)]*\)\s*$/i, '').trim() || hotkey;
-  const normalized = body.toLowerCase();
-  const systemAction = /\breload\b/i.test(body) ? 'reload_script' : /\bexitapp\b/i.test(body) ? 'exit_script'
-    : /\bpause\b/i.test(body) ? 'pause_script' : /\bsuspend\b/i.test(body) ? 'suspend_hotkeys' : '';
+  const systemAction = /\breload\b/i.test(executableBody) ? 'reload_script' : /\bexitapp\b/i.test(executableBody) ? 'exit_script'
+    : /\bpause\b/i.test(executableBody) ? 'pause_script' : /\bsuspend\b/i.test(executableBody) ? 'suspend_hotkeys' : '';
   if (systemAction) return { id: '', label, hotkey, action: systemAction, autoSend: false, variants: [], imagePath: '' };
 
   const allVariantArrays = parseAllAhkArrays(body, 'variants', constants);
@@ -386,6 +406,7 @@ function parseLegacyAhkButton(source, block, constants = {}, catalog = {}) {
   }
   if (/sendRandomVariantWithPrefix\s*\(/i.test(body)) variants = variants.map(value => `{clip} ${value}`);
   if (/FriendlySentence\s*\(\s*base\s*,\s*name\s*\)/i.test(body)) variants = variants.map(value => `{clip} ${value}`);
+  if (/user\s*\.\s*"\s*"\s*\.\s*confirmation/i.test(executableBody)) variants = variants.map(value => `{clip} ${value}`);
   if (!variants.length && action !== 'greeting_time') {
     const messageExpression = assignedAhkExpression(body, 'msg');
     const message = ahkExpressionToTemplate(messageExpression, constants);
@@ -397,10 +418,10 @@ function parseLegacyAhkButton(source, block, constants = {}, catalog = {}) {
   }
   const imagePath = body.match(/imagePath\s*:=\s*"((?:[^"]|"")*)"/i)?.[1];
   if (imagePath !== undefined) action = 'image_text';
-  const autoSend = /(?:sendRandomVariant|sendRandomVariantWithPrefix|sendText|SendVariant|PasteMessage)\s*\([^\r\n]*,\s*true\s*\)/i.test(body)
-    || /Send\s*\(\s*"\{Enter\}"\s*\)/i.test(body)
-    || /Send\s*\(\s*"\{Ctrl down\}"\s*\)[\s\S]*?Send\s*\(\s*"\{Enter\}"\s*\)/i.test(body);
-  const usesLegacySender = /(?:sendRandomVariant|sendRandomVariantWithPrefix|sendText)\s*\(/i.test(body);
+  const autoSend = /(?:sendRandomVariant|sendRandomVariantWithPrefix|sendText|SendVariant|PasteMessage)\s*\([^\r\n]*,\s*true\s*\)/i.test(executableBody)
+    || /Send\s*\(\s*"\{Enter\}"\s*\)/i.test(executableBody)
+    || /Send\s*\(\s*"\{Ctrl down\}"\s*\)[\s\S]*?Send\s*\(\s*"\{Enter\}"\s*\)/i.test(executableBody);
+  const usesLegacySender = /(?:sendRandomVariant|sendRandomVariantWithPrefix|sendText)\s*\(/i.test(executableBody);
   const ctrlEnterPattern = /Send\s*\(\s*"\{Ctrl down\}"\s*\)[\s\S]*?Send\s*\(\s*"\{Enter\}"\s*\)[\s\S]*?Send\s*\(\s*"\{Ctrl up\}"\s*\)/i;
   const autoSendMode = ctrlEnterPattern.test(body) || (usesLegacySender && ctrlEnterPattern.test(source)) ? 'ctrl_enter' : 'enter';
   return { id: '', label, hotkey, action, autoSend, autoSendMode, variants, imagePath: imagePath === undefined ? '' : unescapeAhk(imagePath), ...(greeting ? { greeting } : {}) };

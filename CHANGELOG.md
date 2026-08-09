@@ -11,6 +11,10 @@
 - Importa saludos separados por mañana, tarde y noche.
 - Recupera los nombres de las acciones desde el catálogo comentado de atajos.
 - Reconoce las 28 acciones de `SLOTEAMOS_ZABOMOD.ahk` sin clasificarlas como acciones vacías.
+- Importa matrices anidadas de confirmación y beneficio conservando sus saltos de línea.
+- Detecta usuarios copiados que se anteponen a una variante y los convierte a `{clip}`.
+- Excluye comentarios del análisis para evitar falsos positivos de envío automático y acciones del sistema.
+- Reconoce las 53 variantes de `NumpadAdd` utilizadas por `TITO_SABOMOD.ahk`.
 
 ## 0.2.11 - 2026-08-09
 

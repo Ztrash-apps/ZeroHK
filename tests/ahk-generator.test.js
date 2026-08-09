@@ -88,6 +88,24 @@ global BRAND := "SLOTEAMOS"
   assert.equal(profile.buttons[1].autoSend, true);
 });
 
+test('importa pares de mensajes con usuario copiado sin confundir comentarios con envío', () => {
+  const source = `NumpadAdd:: {
+    user := Trim(A_Clipboard)
+    variants := [["Confirmado", "Tenés 10% extra"], ["Listo", "Beneficio activo"]]
+    selected := variants[Random(1, variants.Length)]
+    confirmation := selected[1]
+    benefit := selected[2]
+    firstLine := user . " " . confirmation
+    msg := firstLine . "\`r\`n" . benefit
+    A_Clipboard := msg
+    Send("^v")
+    ; No contiene Send("{Enter}"), por eso no se envía automáticamente
+  }`;
+  const button = parseProfileAhk(source, 'TITO').buttons[0];
+  assert.deepEqual(button.variants, ['{clip} Confirmado{nl}Tenés 10% extra', '{clip} Listo{nl}Beneficio activo']);
+  assert.equal(button.autoSend, false);
+});
+
 test('genera acciones nativas de control AutoHotkey', () => {
   const actions = [
     ['reload_script', 'Reload()'],
