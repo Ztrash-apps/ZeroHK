@@ -37,3 +37,16 @@ test('convierte Ctrl y clic lateral a sintaxis AHK', () => {
 test('convierte Alt y rueda abajo a sintaxis AHK', () => {
   assert.equal(capture.composeMouse({ alt: true }, 'WheelDown').ahk, '!WheelDown');
 });
+
+test('acepta símbolos españoles como atajos completos', () => {
+  assert.equal(capture.isComplete('º'), true);
+  assert.equal(capture.isComplete('+'), true);
+  assert.equal(capture.isComplete('SC029'), true);
+  assert.equal(capture.isComplete('^!º'), true);
+});
+
+test('rechaza combinaciones formadas solamente por modificadores', () => {
+  assert.equal(capture.isComplete('^!'), false);
+  assert.equal(capture.isComplete('<^>!'), false);
+  assert.equal(capture.isComplete('#'), false);
+});

@@ -1,6 +1,6 @@
 {
   "name": "zerohk",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Editor visual para crear, importar y controlar perfiles AutoHotkey",
   "author": "Ztrash-apps",
   "license": "UNLICENSED",
@@ -47,7 +47,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "ZeroHK-Setup-${version}.${ext}"

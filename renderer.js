@@ -482,7 +482,7 @@ function validateProfile(profile) {
   if (!profile.buttons.length) return 'Agregá al menos una acción antes de generar el AHK.';
   for (const [index, button] of profile.buttons.entries()) {
     if (!button.hotkey?.trim()) return `La acción ${index + 1} necesita un atajo.`;
-    if (!/[a-z0-9]/i.test(button.hotkey)) return `El atajo de la acción ${index + 1} está incompleto. Ejemplos: +b, ^1 o F2.`;
+    if (!window.ZeroHKHotkey.isComplete(button.hotkey)) return `El atajo de la acción ${index + 1} está incompleto. Elegí una tecla final además de los modificadores.`;
     if (['text', 'image_text'].includes(button.action) && !button.variants?.length) return `La acción ${index + 1} necesita al menos un mensaje.`;
     if (button.action === 'image_text' && !button.imagePath?.trim()) return `La acción ${index + 1} necesita la ruta de una imagen.`;
     if (button.action === 'greeting_time') {

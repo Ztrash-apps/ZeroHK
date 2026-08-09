@@ -61,3 +61,13 @@ test('al iniciar un perfil cierra cualquier otro AHK iniciado por ZeroHK', () =>
   assert.match(main, /for \(const runningProfileId of \[\.\.\.runningProfiles\.keys\(\)\]\)/);
   assert.match(main, /runningProfileId !== profile\.id\) stopProfileRuntime\(runningProfileId\)/);
 });
+
+test('inicia con Windows y permanece en la bandeja del sistema', () => {
+  const main = fs.readFileSync('main.js', 'utf8');
+  assert.match(main, /Menu, Tray/);
+  assert.match(main, /setLoginItemSettings\(\{ openAtLogin: true, openAsHidden: true, args: \['--hidden'\] \}\)/);
+  assert.match(main, /tray = new Tray/);
+  assert.match(main, /event\.preventDefault\(\);[\s\S]*mainWindow\.hide\(\)/);
+  assert.match(main, /Salir completamente/);
+  assert.match(main, /for \(const profileId of \[\.\.\.runningProfiles\.keys\(\)\]\) stopProfileRuntime\(profileId\)/);
+});

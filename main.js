@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, Tray } = require('electron');
 const { spawn, spawnSync } = require('child_process');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
@@ -13,6 +13,28 @@ const GENERATED_DIR = path.join(WRITABLE_DIR, 'generated');
 const runningProfiles = new Map();
 let mainWindow;
 let updaterController;
+let tray;
+let isQuitting = false;
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createTray() {
+  if (tray) return;
+  tray = new Tray(path.join(__dirname, 'assets', 'zerohk-icon-transparent.png'));
+  tray.setToolTip('ZeroHK · AHK Studio');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Abrir ZeroHK', click: showMainWindow },
+    { type: 'separator' },
+    { label: 'Salir completamente', click: () => { isQuitting = true; app.quit(); } }
+  ]));
+  tray.on('click', showMainWindow);
+  tray.on('double-click', showMainWindow);
+}
 
 function ensureData() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -99,7 +121,17 @@ function createWindow() {
   mainWindow.once('ready-to-show', () => {
     if (mainWindow.isDestroyed()) return;
     mainWindow.maximize();
-    mainWindow.show();
+    if (!process.argv.includes('--hidden')) mainWindow.show();
+  });
+  mainWindow.on('close', event => {
+    if (isQuitting) return;
+    event.preventDefault();
+    mainWindow.hide();
+  });
+  mainWindow.on('minimize', event => {
+    if (isQuitting) return;
+    event.preventDefault();
+    mainWindow.hide();
   });
   mainWindow.loadFile('index.html');
 }
@@ -108,8 +140,10 @@ app.setName('ZeroHK');
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   app.setAppUserModelId('com.ztrash.zerohk');
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--hidden'] });
   ensureData();
   createWindow();
+  createTray();
   updaterController = createUpdaterController({
     app,
     autoUpdater,
@@ -118,9 +152,13 @@ app.whenReady().then(() => {
     }
   });
   updaterController.startAutomaticChecks();
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
+  app.on('activate', showMainWindow);
 });
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('window-all-closed', () => {});
+app.on('before-quit', () => {
+  isQuitting = true;
+  for (const profileId of [...runningProfiles.keys()]) stopProfileRuntime(profileId);
+});
 
 ipcMain.handle('update:get-state', async () => updaterController?.getState() || { status: 'starting', version: app.getVersion(), progress: 0 });
 ipcMain.handle('update:check', async () => updaterController.check());

@@ -78,7 +78,15 @@
     return parts.join(' + ');
   }
 
-  const api = Object.freeze({ CODE_MAP, MOUSE_MAP, MODIFIER_CODES, fromEvent, fromMouseEvent, compose, composeMouse, describe });
+  function isComplete(hotkey) {
+    const value = String(hotkey || '').trim();
+    if (!value) return false;
+    // AutoHotkey accepts +:: as the main keyboard's literal plus-key hotkey.
+    if (value === '+') return true;
+    return !/^(?:(?:<\^>!)|[<>^!+#*~$])+$/u.test(value);
+  }
+
+  const api = Object.freeze({ CODE_MAP, MOUSE_MAP, MODIFIER_CODES, fromEvent, fromMouseEvent, compose, composeMouse, describe, isComplete });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ZeroHKHotkey = api;
 })(typeof window !== 'undefined' ? window : null);
