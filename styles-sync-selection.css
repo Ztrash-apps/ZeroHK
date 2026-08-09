@@ -12,6 +12,7 @@
   box-shadow: 0 0 7px var(--signal);
 }
 .profile-sync-dot.local { background: var(--muted); box-shadow: none; }
+.profile-item::before { display: none; }
 .profile-sync-control {
   flex: 0 0 250px;
   min-width: 230px;
@@ -34,6 +35,8 @@
 .sync-group-row strong { font-size: 11px; }.sync-group-row small { margin-top: 3px; color: var(--muted); font-size: 8px; }
 .sync-group-actions { display: flex; align-items: center; gap: 6px; }
 .sync-groups-empty { padding: 12px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: 9px; text-align: center; }
+.sync-legacy-cleanup { display:flex;align-items:center;justify-content:space-between;gap:14px;margin:-7px 0 12px;text-align:left; }
+.sync-legacy-cleanup strong,.sync-legacy-cleanup small { display:block; }.sync-legacy-cleanup strong { font-size:11px; }.sync-legacy-cleanup small { color:var(--muted);font-size:9px;font-weight:400; }
 .sync-mode-panel > label { display: block; margin-bottom: 5px; color: var(--muted); font-size: 9px; }
 .sync-mode-panel #syncNewGroupName { margin-bottom: 12px; }
 .sync-conflict-dialog { width: min(480px, calc(100vw - 40px)); padding: 22px; }.sync-conflict-dialog h2 { margin: 6px 0; }.sync-conflict-dialog p { color: var(--muted); font-size: 11px; line-height: 1.5; }.sync-conflict-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; }

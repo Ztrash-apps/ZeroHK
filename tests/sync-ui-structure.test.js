@@ -15,6 +15,16 @@ test('la sincronización se abre como popup desde la barra lateral', () => {
   assert.doesNotMatch(html, /Falta configurar <code>SUPABASE_URL/);
   assert.match(html, /id="syncConnectionDetail"/);
 });
+
+test('permite quitar restos identificados de la sincronización anterior', () => {
+  const main = fs.readFileSync('main.js', 'utf8');
+  const preload = fs.readFileSync('preload.js', 'utf8');
+  assert.match(html, /id="cleanupLegacySyncBtn"/);
+  assert.match(html, /id="cleanupLegacyDialog"/);
+  assert.match(preload, /sync:cleanup-legacy/);
+  assert.match(main, /sync:cleanup-legacy/);
+  assert.match(syncService, /cleanupLegacyProfiles\(\)/);
+});
 test('el actualizador permanece al fondo sobre el estado local', () => {
   assert.ok(html.indexOf('id="syncDevicesBtn"') < html.indexOf('id="updateCard"'));
   assert.doesNotMatch(html, /class="sidebar-footer"/);

@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   createSyncCode: options => ipcRenderer.invoke('sync:create-code', options),
   joinSyncWorkspace: code => ipcRenderer.invoke('sync:join', code),
   leaveSyncGroup: groupId => ipcRenderer.invoke('sync:leave-group', groupId),
+  cleanupLegacySync: () => ipcRenderer.invoke('sync:cleanup-legacy'),
   pullSyncState: () => ipcRenderer.invoke('sync:pull'),
   onSyncStatus: callback => ipcRenderer.on('sync:status', (_event, value) => callback(value)),
   startAhk: profile => ipcRenderer.invoke('ahk:start', profile),

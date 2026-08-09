@@ -107,6 +107,7 @@
     <div class="sync-dialog panel" role="dialog" aria-modal="true" aria-labelledby="syncDialogTitle">
       <div class="sync-dialog-heading"><div><span class="eyebrow">SINCRONIZACIÓN POR GRUPOS</span><h2 id="syncDialogTitle">Tus grupos de PCs</h2><p>Cada grupo es independiente. Una barra solamente se comparte con el grupo que elijas.</p></div><button id="closeSyncDialogBtn" class="icon-button" aria-label="Cerrar">✕</button></div>
       <div class="sync-local-status"><span class="status-dot"></span><div><strong id="syncStatusTitle">Guardado local activo</strong><small id="syncStatusDetail">Todas las barras nuevas quedan solo en esta PC.</small></div></div>
+      <button id="cleanupLegacySyncBtn" class="button danger wide sync-legacy-cleanup hidden" type="button"><strong>Quitar perfiles de la sincronización anterior</strong><small id="cleanupLegacySyncDetail">Se detectaron perfiles conservados por el sistema anterior.</small></button>
       <div id="syncGroupsList" class="sync-groups-list"></div>
       <div class="sync-mode-grid"><button class="sync-mode-card active" type="button" data-sync-mode="create"><span class="sync-mode-icon">＋</span><strong>Crear otro grupo</strong><small>Podrás agregar una o varias PCs a este grupo.</small></button><button class="sync-mode-card" type="button" data-sync-mode="join"><span class="sync-mode-icon">⌨</span><strong>Unirme a un grupo</strong><small>Introducí el código generado por una PC miembro.</small></button></div>
       <section id="syncCreatePanel" class="sync-mode-panel"><label for="syncNewGroupName">Nombre del grupo</label><input id="syncNewGroupName" maxlength="80" placeholder="Ej: PC principal + Caja 2"><span id="syncGeneratedCode" class="sync-code-placeholder">ZHK · · · · · ·</span><div class="sync-expiry"><div class="sync-expiry-meta"><span id="syncExpiryLabel">Generá un código temporal</span><strong id="syncExpiryTime">05:00</strong></div><div class="sync-expiry-track"><span id="syncExpiryBar"></span></div></div><p id="syncCodeHint">Las PCs de otros grupos no tendrán acceso.</p><button id="generatePairCodeBtn" class="button primary">Crear grupo y generar código</button></section>
@@ -124,6 +125,12 @@
     <div class="panel sync-conflict-dialog" role="alertdialog" aria-modal="true" aria-labelledby="leaveGroupTitle">
       <span class="eyebrow">DESVINCULAR PC</span><h2 id="leaveGroupTitle">¿Salir de <span id="leaveGroupName">este grupo</span>?</h2><p>Las otras PCs seguirán conectadas. Las barras de este grupo se conservarán en esta PC como barras locales.</p>
       <div class="sync-conflict-actions"><button id="cancelLeaveGroupBtn" class="button">Cancelar</button><button id="confirmLeaveGroupBtn" class="button danger">Desvincular esta PC</button></div>
+    </div>
+  </div>
+  <div id="cleanupLegacyDialog" class="dialog-backdrop hidden">
+    <div class="panel sync-conflict-dialog" role="alertdialog" aria-modal="true" aria-labelledby="cleanupLegacyTitle">
+      <span class="eyebrow">LIMPIEZA DE SINCRONIZACIÓN</span><h2 id="cleanupLegacyTitle">¿Quitar los perfiles anteriores?</h2><p id="cleanupLegacyText">Solo se eliminarán de esta PC los perfiles identificados por la sincronización antigua. Los perfiles locales nuevos y los grupos actuales no se tocarán.</p>
+      <div class="sync-conflict-actions"><button id="cancelCleanupLegacyBtn" class="button">Cancelar</button><button id="confirmCleanupLegacyBtn" class="button danger">Quitar perfiles anteriores</button></div>
     </div>
   </div>
   <div id="textEditorDialog" class="dialog-backdrop hidden">

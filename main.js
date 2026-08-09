@@ -203,6 +203,7 @@ ipcMain.handle('sync:get-status', async () => syncService.getStatus());
 ipcMain.handle('sync:create-code', async (_event, options) => syncService.createCode(options));
 ipcMain.handle('sync:join', async (_event, code) => syncService.join(code));
 ipcMain.handle('sync:leave-group', async (_event, groupId) => syncService.leaveGroup(groupId));
+ipcMain.handle('sync:cleanup-legacy', async () => syncService.cleanupLegacyProfiles());
 ipcMain.handle('sync:pull', async () => ({ state: await syncService.pullRemote(), groups: syncService.device.groups }));
 
 ipcMain.handle('profile:export-ahk', async (_event, profile) => ({ ok: true, path: writeProfile(profile) }));

@@ -53,7 +53,8 @@ class ZeroHKSyncService {
     this.client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
   }
   saveDevice() { atomicJson(this.deviceFile, this.device); }
-  emit(status, detail = '', extra = {}) { this.notify({ status, detail, linked: this.device.groups.length > 0, groups: this.device.groups, deviceName: this.device.name, ...extra }); }
+  legacyProfileIds() { const existing = new Set((this.readLocal()?.profiles || []).map(profile => profile.id)); return (this.device.knownProfileIds || []).filter(id => existing.has(id)); }
+  emit(status, detail = '', extra = {}) { this.notify({ status, detail, linked: this.device.groups.length > 0, groups: this.device.groups, deviceName: this.device.name, legacyProfileIds: this.legacyProfileIds(), ...extra }); }
   async ensureSession() { const { data } = await this.client.auth.getSession(); if (data.session) return data.session; const result = await this.client.auth.signInAnonymously(); if (result.error) throw result.error; return result.data.session; }
   async register() { const result = await this.client.rpc('zerohk_register_device', { p_device_id: this.device.id, p_name: this.device.name }); if (result.error) throw result.error; if (result.data && result.data !== this.device.id) this.device.id = result.data; }
   async refreshGroups() { const result = await this.client.rpc('zerohk_groups_for_device', { p_device_id: this.device.id }); if (result.error) throw result.error; this.device.groups = result.data || []; this.saveDevice(); return this.device.groups; }
@@ -77,6 +78,19 @@ class ZeroHKSyncService {
     for (const key of Object.keys(this.device.revisions)) if (key.startsWith(`${groupId}:`)) delete this.device.revisions[key];
     await this.refreshGroups(); this.emit(this.device.groups.length ? 'synced' : 'local', 'PC desvinculada · Las barras quedaron locales', { state: local });
     return { state: local, groups: this.device.groups };
+  }
+  cleanupLegacyProfiles() {
+    const legacyIds = new Set(this.legacyProfileIds());
+    if (!legacyIds.size) return { state: this.readLocal(), removed: 0 };
+    const local = this.readLocal();
+    local.profiles = (local.profiles || []).filter(profile => !legacyIds.has(profile.id));
+    this.writeLocal(local);
+    this.device.knownProfileIds = [];
+    this.device.workspaceId = null;
+    this.device.legacyCleanupDone = true;
+    this.saveDevice();
+    this.emit(this.device.groups.length ? 'synced' : 'local', `${legacyIds.size} perfil${legacyIds.size === 1 ? '' : 'es'} anterior${legacyIds.size === 1 ? '' : 'es'} eliminado${legacyIds.size === 1 ? '' : 's'}`, { state: local });
+    return { state: local, removed: legacyIds.size };
   }
   async remoteRows() { const ids = this.device.groups.map(group => group.id); if (!ids.length) return []; const result = await this.client.from('zerohk_group_bars').select('group_id,profile_id,button_id,profile_data,button_data,revision,updated_by,updated_at,deleted_at').in('group_id', ids); if (result.error) throw result.error; return result.data || []; }
   rememberRows(rows) { for (const row of rows) this.device.revisions[barKey(row.group_id, row.profile_id, row.button_id)] = row.revision; this.device.knownBars = rows.filter(row => !row.deleted_at).map(row => barKey(row.group_id, row.profile_id, row.button_id)); this.saveDevice(); }
@@ -103,7 +117,7 @@ class ZeroHKSyncService {
     } catch (error) { this.emit(error.code === 'SYNC_CONFLICT' ? 'conflict' : 'error', error.message); throw error; } finally { this.syncing = false; }
   }
   subscribe() { if (this.channel) return; this.channel = this.client.channel(`zerohk-groups:${this.device.id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'zerohk_group_bars' }, async payload => { if (payload.new?.updated_by === this.device.id) return; try { const next = await this.pullRemote(); this.emit('remote', 'Cambios recibidos de otro equipo', { state: next }); } catch (error) { this.emit('error', error.message); } }).subscribe(); }
-  getStatus() { return { status: this.device.groups.length ? 'synced' : 'local', linked: this.device.groups.length > 0, groups: this.device.groups, detail: this.device.groups.length ? `${this.device.groups.length} grupo${this.device.groups.length === 1 ? '' : 's'} conectado${this.device.groups.length === 1 ? '' : 's'}` : 'Sin grupos · Guardado local', deviceName: this.device.name }; }
+  getStatus() { return { status: this.device.groups.length ? 'synced' : 'local', linked: this.device.groups.length > 0, groups: this.device.groups, detail: this.device.groups.length ? `${this.device.groups.length} grupo${this.device.groups.length === 1 ? '' : 's'} conectado${this.device.groups.length === 1 ? '' : 's'}` : 'Sin grupos · Guardado local', deviceName: this.device.name, legacyProfileIds: this.legacyProfileIds() }; }
 }
 
 module.exports = { ZeroHKSyncService, SUPABASE_URL, barKey, buttonDestination, profileDestination, mergeGroupRows, isSharedProfile, isSharedButton, sharedProfileSnapshot, mergeRemoteProfile, preserveLocalProfileAfterRemoteDelete };

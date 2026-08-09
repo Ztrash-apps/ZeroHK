@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { mergeGroupRows, profileDestination } = require('../sync-service');
+const os = require('node:os');
+const { ZeroHKSyncService, mergeGroupRows, profileDestination } = require('../sync-service');
 
 test('la interfaz muestra un único destino para el perfil completo', () => {
   const root = path.join(__dirname, '..');
@@ -28,6 +29,19 @@ test('el perfil completo tiene un único grupo y sus barras viajan juntas', () =
   const merged = mergeGroupRows(local, rows);
   assert.equal(merged.profiles[0].syncGroupId, 'grupo-a');
   assert.deepEqual(merged.profiles[0].buttons.map(button => button.id), ['local', 'remota']);
+});
+
+test('la limpieza anterior elimina solo perfiles identificados por la sincronización vieja', () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerohk-legacy-'));
+  const local = { profiles: [{ id: 'viejo', name: 'Sincronizado antes', buttons: [] }, { id: 'local', name: 'Solo local', buttons: [] }] };
+  fs.writeFileSync(path.join(dataDir, 'sync-device.json'), JSON.stringify({ id: 'device', name: 'PC', groups: [], revisions: {}, knownBars: [], workspaceId: 'anterior', knownProfileIds: ['viejo'] }));
+  let stored = local;
+  const service = new ZeroHKSyncService({ dataDir, readLocal: () => stored, writeLocal: value => { stored = value; }, notify: () => {} });
+  const result = service.cleanupLegacyProfiles();
+  assert.equal(result.removed, 1);
+  assert.deepEqual(stored.profiles.map(profile => profile.id), ['local']);
+  assert.deepEqual(service.device.knownProfileIds, []);
+  assert.equal(service.device.workspaceId, null);
 });
 
 test('la interfaz protege cambios locales ante actualizaciones remotas', () => {

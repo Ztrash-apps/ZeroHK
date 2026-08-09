@@ -189,6 +189,9 @@ function renderSyncStatus(next) {
   $('syncConnectionDetail').textContent = next?.status === 'error'
     ? `Error de conexión: ${next.detail}`
     : linked ? `Supabase conectado · Dispositivo ${next.deviceName || 'actual'}` : 'Supabase configurado · Esta PC todavía no está vinculada.';
+  const legacyCount = Array.isArray(next?.legacyProfileIds) ? next.legacyProfileIds.length : 0;
+  $('cleanupLegacySyncBtn').classList.toggle('hidden', legacyCount === 0);
+  $('cleanupLegacySyncDetail').textContent = `${legacyCount} perfil${legacyCount === 1 ? '' : 'es'} de una conexión anterior permanece${legacyCount === 1 ? '' : 'n'} en esta PC.`;
   renderSyncGroups();
   if (previousGroups !== JSON.stringify(syncGroups) && currentProfile()) { populateProfileSyncGroup(currentProfile()); renderProfiles(); renderPreview(); }
 }
@@ -653,6 +656,20 @@ $('syncDevicesBtn').onclick = () => $('syncDialog').classList.remove('hidden');
 $('closeSyncDialogBtn').onclick = () => $('syncDialog').classList.add('hidden');
 $('cancelSyncDialogBtn').onclick = () => $('syncDialog').classList.add('hidden');
 $('cancelLeaveGroupBtn').onclick = () => { pendingLeaveGroupId = null; $('leaveGroupDialog').classList.add('hidden'); };
+$('cleanupLegacySyncBtn').onclick = () => $('cleanupLegacyDialog').classList.remove('hidden');
+$('cancelCleanupLegacyBtn').onclick = () => $('cleanupLegacyDialog').classList.add('hidden');
+$('confirmCleanupLegacyBtn').onclick = async () => {
+  $('confirmCleanupLegacyBtn').disabled = true; $('confirmCleanupLegacyBtn').textContent = 'Quitando…';
+  try {
+    const result = await window.api.cleanupLegacySync();
+    state = result.state; state.profiles.forEach(ensureProfileShape);
+    if (!state.profiles.some(profile => profile.id === selectedProfileId)) selectedProfileId = state.profiles[0]?.id || null;
+    $('cleanupLegacyDialog').classList.add('hidden'); $('cleanupLegacySyncBtn').classList.add('hidden');
+    renderProfiles(); if (selectedProfileId) selectProfile(selectedProfileId); else updateShell();
+    showToast(`${result.removed} perfil${result.removed === 1 ? '' : 'es'} anterior${result.removed === 1 ? '' : 'es'} eliminado${result.removed === 1 ? '' : 's'}.`);
+  } catch (error) { showToast(error.message || 'No se pudieron quitar los perfiles anteriores.', 'error'); }
+  finally { $('confirmCleanupLegacyBtn').disabled = false; $('confirmCleanupLegacyBtn').textContent = 'Quitar perfiles anteriores'; }
+};
 $('confirmLeaveGroupBtn').onclick = async () => {
   if (!pendingLeaveGroupId) return;
   $('confirmLeaveGroupBtn').disabled = true; $('confirmLeaveGroupBtn').textContent = 'Desvinculando…';

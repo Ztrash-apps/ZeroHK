@@ -62,6 +62,8 @@ Cuando una barra compartida cambia, las demás PCs de su grupo reciben la versi�
 
 Cada grupo incluye **Desvincular esta PC**. Salir de un grupo no desconecta a sus otros miembros ni borra los perfiles del equipo: los perfiles asignados a ese grupo pasan automáticamente a **Solo en esta PC**.
 
+Si una versión anterior de la sincronización dejó perfiles huérfanos, el panel muestra **Quitar perfiles de la sincronización anterior**. La limpieza utiliza los identificadores conservados por el sistema antiguo y requiere confirmación, por lo que no elimina perfiles locales nuevos ni contenido de los grupos actuales.
+
 La configuración del cliente usa una URL y una clave **publicable** de Supabase. Nunca se debe incluir una clave `service_role` en esta aplicación.
 
 Para preparar una instancia nueva de Supabase:
