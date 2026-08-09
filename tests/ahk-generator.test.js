@@ -38,6 +38,34 @@ test('importa archivos antiguos generados sin metadatos', () => {
   assert.deepEqual(profile.buttons[0].variants, ['Hola']);
 });
 
+test('importa barras AHK reales con nombres, envío, prefijos y funciones dinámicas', () => {
+  const legacy = `
+sendRandomVariant(variants, enviar := false) { return }
+; F5 - Cvu
+F5:: {
+  variants := ["0000151500031769325152"]
+  sendRandomVariant(variants, true)
+}
+; Numpad + - Carga lista
+NumpadAdd:: {
+  user := Trim(A_Clipboard)
+  variants := ["carga lista ✅"]
+  sendRandomVariantWithPrefix(variants, user)
+}
+; F8 - Banca por hora
+F8:: {
+  horaFin := FormatTime(, "HH")
+  horaInicio := Format("{:02}", Integer(horaFin) - 1)
+  msg := horaInicio "hs - " horaFin "hs\`nBanca actual: "
+  sendText(msg)
+}`;
+  const profile = parseProfileAhk(legacy, 'SLOTEAMOS');
+  assert.equal(profile.buttons.length, 3);
+  assert.deepEqual(profile.buttons[0], { id: '', label: 'Cvu', hotkey: 'F5', action: 'text', autoSend: true, autoSendMode: 'enter', variants: ['0000151500031769325152'], imagePath: '' });
+  assert.equal(profile.buttons[1].variants[0], '{clip} carga lista ✅');
+  assert.equal(profile.buttons[2].variants[0], '{antes}hs - {hora}hs{nl}Banca actual: {nl}Fichas actuales: ');
+});
+
 test('genera acciones nativas de control AutoHotkey', () => {
   const actions = [
     ['reload_script', 'Reload()'],
@@ -48,21 +76,21 @@ test('genera acciones nativas de control AutoHotkey', () => {
   for (const [action, instruction] of actions) {
     const source = buildProfileAhk({ buttons: [{ label: action, hotkey: '^!r', action }] });
     assert.match(source, new RegExp(instruction.replace(/[()]/g, '\\$&')));
-    assert.doesNotMatch(source.split('sendRandom(variants)')[0], /variants :=/);
+    assert.doesNotMatch(source.split('renderTemplate(text)')[0], /variants :=/);
   }
 });
 
 test('imagen y texto esperan la carga y no envían por defecto', () => {
   const source = buildProfileAhk({ settings: { imageLoadDelay: 2400 }, buttons: [{ hotkey: '+s', action: 'image_text', imagePath: 'C:\\foto.png', variants: ['Hola'] }] });
-  assert.match(source, /global ZH_AUTO_SEND := false/);
+  assert.match(source, /sendImageThenText\(imagePath, msg, false, "enter"\)/);
   assert.match(source, /global ZH_IMAGE_LOAD_DELAY := 2400/);
   assert.match(source, /Send\("\^v"\)\n    Sleep\(ZH_IMAGE_LOAD_DELAY\)/);
-  assert.match(source, /if ZH_AUTO_SEND \{/);
+  assert.match(source, /if autoSend \{/);
 });
 
 test('puede activar envío automático y plantillas de portapapeles', () => {
-  const source = buildProfileAhk({ settings: { autoSend: true, sendMode: 'clipboard' }, buttons: [{ hotkey: '^1', action: 'text', variants: ['Usuario: {portapapeles} · {hora}'] }] });
-  assert.match(source, /global ZH_AUTO_SEND := true/);
+  const source = buildProfileAhk({ settings: { sendMode: 'clipboard' }, buttons: [{ hotkey: '^1', action: 'text', autoSend: true, variants: ['Usuario: {portapapeles} · {hora}'] }] });
+  assert.match(source, /sendRandom\(variants, true, "enter"\)/);
   assert.match(source, /StrReplace\(String\(text\), "\{portapapeles\}"/);
   assert.match(source, /StrReplace\(result, "\{clip\}"/);
   assert.match(source, /StrReplace\(result, "\{hora\}"/);
@@ -81,6 +109,6 @@ test('genera saludo por horario y atajo reservado', () => {
     { hotkey: 'NumpadMult', action: 'greeting_time', greeting: { morning: ['Día'], afternoon: ['Tarde'], night: ['Noche'], emojis: ['🙂'], emojiProbability: 55 } },
     { hotkey: '+Backspace', action: 'no_action' }
   ] });
-  assert.match(source, /sendGreetingByTime\(morning, afternoon, night, emojis, 55\)/);
+  assert.match(source, /sendGreetingByTime\(morning, afternoon, night, emojis, 55, false, "enter"\)/);
   assert.match(source, /Atajo reservado sin acción/);
 });

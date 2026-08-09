@@ -43,6 +43,7 @@
       "!.github/**"
     ],
     "win": {
+      "icon": "assets/zerohk-icon-transparent.png",
       "target": [
         {
           "target": "nsis",

@@ -48,6 +48,18 @@ function writeProfile(profile) {
   return outPath;
 }
 
+function stopProfileRuntime(profileId) {
+  const runtime = runningProfiles.get(profileId);
+  if (!runtime) return;
+  const executable = findAutoHotkey();
+  if (executable) {
+    const result = spawnSync(executable, [controlScriptPath(), String(runtime.child.pid), 'exit'], { windowsHide: true });
+    if (result.status !== 0 && !runtime.child.killed) runtime.child.kill();
+  } else if (!runtime.child.killed) runtime.child.kill();
+  runningProfiles.delete(profileId);
+  notifyRuntime(profileId, 'stopped');
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -57,6 +69,7 @@ function createWindow() {
     show: false,
     autoHideMenuBar: true,
     title: 'ZeroHK',
+    icon: path.join(__dirname, 'assets', 'zerohk-icon-transparent.png'),
     backgroundColor: '#09060f',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -130,6 +143,16 @@ ipcMain.handle('profiles:save', async (_event, payload) => {
 });
 
 ipcMain.handle('profile:export-ahk', async (_event, profile) => ({ ok: true, path: writeProfile(profile) }));
+ipcMain.handle('profile:delete-ahk', async (_event, profile) => {
+  if (!profile?.id || typeof profile.name !== 'string') throw new Error('El perfil no es válido.');
+  stopProfileRuntime(profile.id);
+  const generatedRoot = path.resolve(GENERATED_DIR);
+  const target = path.resolve(profileOutputPath(GENERATED_DIR, profile));
+  if (path.dirname(target) !== generatedRoot) throw new Error('La ruta de la barra no es segura.');
+  const existed = fs.existsSync(target);
+  if (existed) fs.unlinkSync(target);
+  return { ok: true, removed: existed, path: target };
+});
 
 ipcMain.handle('profile:import', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
@@ -169,6 +192,9 @@ ipcMain.handle('ahk:start', async (_event, profile) => {
   if (!executable) throw new Error('No se encontró AutoHotkey v2. Instalalo o configurá AUTOHOTKEY_EXE.');
   const current = runningProfiles.get(profile.id);
   if (current && !current.child.killed) return { state: current.paused ? 'paused' : 'running', path: current.path };
+  for (const runningProfileId of [...runningProfiles.keys()]) {
+    if (runningProfileId !== profile.id) stopProfileRuntime(runningProfileId);
+  }
   const scriptPath = writeProfile(profile);
   const child = spawn(executable, [scriptPath], { windowsHide: true, stdio: 'ignore' });
   const runtime = { child, path: scriptPath, paused: false };
@@ -191,13 +217,25 @@ ipcMain.handle('ahk:toggle-pause', async (_event, profileId) => {
   return { state };
 });
 
+ipcMain.handle('ahk:reload', async (_event, profile) => {
+  const current = runningProfiles.get(profile?.id);
+  if (!current) throw new Error('Este perfil no está iniciado.');
+  const executable = findAutoHotkey();
+  if (!executable) throw new Error('No se encontró AutoHotkey v2.');
+  stopProfileRuntime(profile.id);
+  const scriptPath = writeProfile(profile);
+  const child = spawn(executable, [scriptPath], { windowsHide: true, stdio: 'ignore' });
+  const runtime = { child, path: scriptPath, paused: false };
+  runningProfiles.set(profile.id, runtime);
+  child.once('exit', () => { if (runningProfiles.get(profile.id) === runtime) { runningProfiles.delete(profile.id); notifyRuntime(profile.id, 'stopped'); } });
+  child.once('error', error => { if (runningProfiles.get(profile.id) === runtime) runningProfiles.delete(profile.id); notifyRuntime(profile.id, 'stopped'); console.error(error); });
+  notifyRuntime(profile.id, 'running');
+  return { state: 'running', path: scriptPath, pid: child.pid };
+});
+
 ipcMain.handle('ahk:stop', async (_event, profileId) => {
   const runtime = runningProfiles.get(profileId);
   if (!runtime) return { state: 'stopped' };
-  const executable = findAutoHotkey();
-  const result = spawnSync(executable, [controlScriptPath(), String(runtime.child.pid), 'exit'], { windowsHide: true });
-  if (result.status !== 0 && !runtime.child.killed) runtime.child.kill();
-  runningProfiles.delete(profileId);
-  notifyRuntime(profileId, 'stopped');
+  stopProfileRuntime(profileId);
   return { state: 'stopped' };
 });

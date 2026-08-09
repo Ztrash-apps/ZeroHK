@@ -16,8 +16,48 @@ test('ZeroHK se configura como aplicación de escritorio sin superficies web', (
   assert.match(source, /mainWindow\.maximize\(\)/);
 });
 
+test('la aplicación integra el logo y las fuentes de identidad', () => {
+  const main = fs.readFileSync('main.js', 'utf8');
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(main, /assets', 'zerohk-icon-transparent\.png/);
+  assert.match(html, /assets\/zerohk-icon\.png/);
+  assert.match(html, /styles-branding\.css/);
+  assert.match(html, /styles-zeroone\.css/);
+  const branding = fs.readFileSync('styles-branding.css', 'utf8');
+  assert.match(branding, /--logo-color:\s*var\(--accent-2\)/);
+  assert.match(branding, /mix-blend-mode:\s*multiply/);
+});
+
 test('la X de Windows no queda bloqueada por un diálogo web invisible', () => {
   const renderer = fs.readFileSync('renderer.js', 'utf8');
   assert.doesNotMatch(renderer, /beforeunload/);
   assert.doesNotMatch(renderer, /returnValue\s*=\s*['"]{2}/);
+});
+
+test('la eliminación distingue perfil, barra AHK o ambos', () => {
+  const main = fs.readFileSync('main.js', 'utf8');
+  const preload = fs.readFileSync('preload.js', 'utf8');
+  const renderer = fs.readFileSync('renderer.js', 'utf8');
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const id of ['deleteAppOnlyBtn', 'deleteAhkOnlyBtn', 'deleteBothBtn']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(preload, /profile:delete-ahk/);
+  assert.match(main, /path\.dirname\(target\) !== generatedRoot/);
+  assert.match(renderer, /deleteProfileAhk/);
+});
+
+test('permite recargar el AHK activo sin configurar un atajo', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const preload = fs.readFileSync('preload.js', 'utf8');
+  const main = fs.readFileSync('main.js', 'utf8');
+  const renderer = fs.readFileSync('renderer.js', 'utf8');
+  assert.match(html, /id="reloadBtn"/);
+  assert.match(preload, /ipcRenderer\.invoke\('ahk:reload', profile\)/);
+  assert.match(main, /ipcMain\.handle\('ahk:reload'/);
+  assert.match(renderer, /window\.api\.reloadAhk\(profile\)/);
+});
+
+test('al iniciar un perfil cierra cualquier otro AHK iniciado por ZeroHK', () => {
+  const main = fs.readFileSync('main.js', 'utf8');
+  assert.match(main, /for \(const runningProfileId of \[\.\.\.runningProfiles\.keys\(\)\]\)/);
+  assert.match(main, /runningProfileId !== profile\.id\) stopProfileRuntime\(runningProfileId\)/);
 });

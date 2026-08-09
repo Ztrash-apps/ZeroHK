@@ -5,10 +5,13 @@ const fs = require('node:fs');
 test('cada perfil expone configuración de envío y tiempos de imagen', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   const renderer = fs.readFileSync('renderer.js', 'utf8');
-  for (const id of ['settingSendMode', 'settingAutoSend', 'settingBeforePasteDelay', 'settingImageClipboardDelay', 'settingImageLoadDelay', 'settingImageTextDelay', 'settingRestoreDelay']) {
+  for (const id of ['settingSendMode', 'settingBeforePasteDelay', 'settingImageClipboardDelay', 'settingImageLoadDelay', 'settingImageTextDelay', 'settingRestoreDelay']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(renderer, /autoSend:\s*false/);
+  assert.match(renderer, /data-field="autoSend"/);
+  assert.match(renderer, /data-field="autoSendMode"/);
+  assert.doesNotMatch(html, /id="settingAutoSend"/);
   assert.match(html, /\{clip\}/);
   assert.match(html, /\{hora\}/);
   assert.match(html, /\{antes\}/);

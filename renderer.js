@@ -1,6 +1,6 @@
 const THEMES = ['eva-01', 'eva-00', 'eva-02', 'eva-05', 'eva-13', 'rei'];
 const THEME_COLORS = { 'eva-01': '#09060f', 'eva-00': '#0d0c08', 'eva-02': '#110607', 'eva-05': '#080d09', 'eva-13': '#050812', rei: '#06111b' };
-const DEFAULT_PROFILE_SETTINGS = Object.freeze({ sendMode: 'clipboard', autoSend: false, beforePasteDelay: 40, textMinDelay: 80, textMaxDelay: 100, imageClipboardDelay: 300, imageLoadDelay: 1200, imageTextDelay: 250, restoreDelay: 150, emojiProbability: 80 });
+const DEFAULT_PROFILE_SETTINGS = Object.freeze({ sendMode: 'clipboard', beforePasteDelay: 40, textMinDelay: 80, textMaxDelay: 100, imageClipboardDelay: 300, imageLoadDelay: 1200, imageTextDelay: 250, restoreDelay: 150, emojiProbability: 80 });
 let state = { profiles: [] };
 let selectedProfileId = null;
 let dirty = false;
@@ -11,13 +11,21 @@ let hotkeyReceiver = null;
 const visualModifiers = { ctrl: false, alt: false, shift: false, win: false, altgr: false };
 let buttonSearchQuery = '';
 let updateState = { status: 'starting', version: '0.2.0', progress: 0 };
+let expandedEditorSource = null;
 const $ = id => document.getElementById(id);
 
 function newId() { return crypto.randomUUID(); }
 function currentProfile() { return state.profiles.find(profile => profile.id === selectedProfileId); }
 function ensureProfileShape(profile) {
   profile.buttons = Array.isArray(profile.buttons) ? profile.buttons : [];
+  const legacyAutoSend = profile.settings?.autoSend === true;
+  profile.buttons.forEach(button => {
+    if (!button.id) button.id = newId();
+    if (typeof button.autoSend !== 'boolean') button.autoSend = legacyAutoSend;
+    if (!['enter', 'ctrl_enter'].includes(button.autoSendMode)) button.autoSendMode = 'enter';
+  });
   profile.settings = { ...DEFAULT_PROFILE_SETTINGS, ...(profile.settings || {}) };
+  delete profile.settings.autoSend;
   return profile;
 }
 function defaultGreeting() {
@@ -42,7 +50,61 @@ function setupTemplateEditor(card) {
     highlight.scrollTop = textarea.scrollTop;
     highlight.scrollLeft = textarea.scrollLeft;
   });
+  textarea.addEventListener('keydown', event => {
+    if (event.ctrlKey && event.key === 'F2') {
+      event.preventDefault();
+      openExpandedTextEditor(textarea, true);
+    }
+  });
   refresh();
+}
+
+function selectedText(textarea) {
+  return textarea.value.slice(textarea.selectionStart, textarea.selectionEnd);
+}
+
+function openExpandedTextEditor(source, useSelection = false) {
+  expandedEditorSource = source;
+  $('expandedTextEditor').value = source.value;
+  $('replaceFindInput').value = useSelection ? selectedText(source) : '';
+  $('replaceWithInput').value = '';
+  $('replaceResult').textContent = useSelection && $('replaceFindInput').value
+    ? `Listo para cambiar “${$('replaceFindInput').value}” en todas sus apariciones.`
+    : 'Seleccioná texto dentro del editor y pulsá Ctrl+F2 para buscarlo.';
+  $('textEditorDialog').classList.remove('hidden');
+  if ($('replaceFindInput').value) $('replaceWithInput').focus();
+  else $('expandedTextEditor').focus();
+}
+
+function closeExpandedTextEditor() {
+  $('textEditorDialog').classList.add('hidden');
+  expandedEditorSource = null;
+}
+
+function prepareExpandedReplacement() {
+  const selection = selectedText($('expandedTextEditor'));
+  if (!selection) return;
+  $('replaceFindInput').value = selection;
+  $('replaceResult').textContent = `Listo para cambiar “${selection}” en todas sus apariciones.`;
+  $('replaceWithInput').focus();
+}
+
+function replaceAllExpandedText() {
+  const find = $('replaceFindInput').value;
+  if (!find) {
+    $('replaceResult').textContent = 'Primero seleccioná o escribí el texto que querés cambiar.';
+    $('replaceFindInput').focus();
+    return;
+  }
+  const editor = $('expandedTextEditor');
+  const occurrences = editor.value.split(find).length - 1;
+  if (!occurrences) {
+    $('replaceResult').textContent = 'No hay coincidencias exactas en este contenido.';
+    return;
+  }
+  editor.value = editor.value.split(find).join($('replaceWithInput').value);
+  $('replaceResult').textContent = `${occurrences} ${occurrences === 1 ? 'coincidencia reemplazada' : 'coincidencias reemplazadas'}.`;
+  editor.focus();
 }
 function setDirty(value = true) {
   dirty = value;
@@ -121,6 +183,7 @@ function renderRuntime() {
   $('runtimeTitle').textContent = runtimeState === 'running' ? 'AHK en ejecución' : runtimeState === 'paused' ? 'AHK pausado' : 'AHK detenido';
   $('runtimeDetail').textContent = runtimeState === 'running' ? 'Los atajos de este perfil están activos.' : runtimeState === 'paused' ? 'El proceso sigue abierto, pero sus atajos están pausados.' : 'Iniciá este perfil cuando esté listo.';
   $('pauseBtn').disabled = !profile || runtimeState === 'stopped';
+  $('reloadBtn').disabled = !profile || runtimeState === 'stopped';
   $('stopBtn').disabled = !profile || runtimeState === 'stopped';
   $('pauseBtn').textContent = runtimeState === 'paused' ? '▶ Reanudar' : '⏸ Pausar';
   $('startBtn').disabled = !profile || runtimeState !== 'stopped';
@@ -132,9 +195,18 @@ function renderProfiles() {
   state.profiles.forEach(profile => {
     const button = document.createElement('button');
     button.className = `profile-item${profile.id === selectedProfileId ? ' active' : ''}`;
-    button.textContent = profile.name || 'Sin nombre';
+    button.innerHTML = `<span class="profile-name-scroll"><span>${escapeHtml(profile.name || 'Sin nombre')}</span></span>`;
     button.onclick = () => selectProfile(profile.id);
     $('profilesList').appendChild(button);
+    requestAnimationFrame(() => {
+      const viewport = button.querySelector('.profile-name-scroll');
+      const text = viewport.querySelector('span');
+      const distance = Math.max(0, text.scrollWidth - viewport.clientWidth);
+      if (distance > 2) {
+        viewport.style.setProperty('--profile-marquee-distance', `${distance}px`);
+        viewport.classList.add('marquee');
+      }
+    });
   });
   updateShell();
 }
@@ -173,7 +245,6 @@ const SETTINGS_FIELDS = {
 function populateProfileSettings(profile) {
   ensureProfileShape(profile);
   $('settingSendMode').value = profile.settings.sendMode;
-  $('settingAutoSend').checked = profile.settings.autoSend;
   Object.entries(SETTINGS_FIELDS).forEach(([id, key]) => { $(id).value = profile.settings[key]; });
 }
 
@@ -185,7 +256,7 @@ function updateProfileSetting(key, value) {
 function commitNewAction(hotkey) {
   const profile = currentProfile();
   if (!profile) return;
-  profile.buttons.unshift({ id: newId(), label: 'Nueva acción', hotkey, action: 'text', variants: ['Mensaje de ejemplo'], imagePath: 'C:\\RUTA\\BONO.jpg' });
+  profile.buttons.unshift({ id: newId(), label: 'Nueva acción', hotkey, action: 'text', autoSend: false, autoSendMode: 'enter', variants: ['Mensaje de ejemplo'], imagePath: 'C:\\RUTA\\BONO.jpg' });
   buttonSearchQuery = '';
   $('buttonSearchInput').value = '';
   renderButtons();
@@ -278,11 +349,13 @@ function renderButtons() {
     const greeting = ensureGreeting(button);
     const card = document.createElement('article');
     card.className = 'action-card';
+    card.dataset.buttonId = button.id;
     card.innerHTML = `
       <div class="action-card-header"><div class="action-index"><span>${index + 1}</span> Acción</div><button class="button danger remove-action">Eliminar</button></div>
       <div class="form-grid"><div><label>Nombre visible</label><input data-field="label" value="${escapeHtml(button.label || '')}" placeholder="Ej: Extra activo"></div><div><label>Atajo AHK</label><div class="hotkey-input-row"><input data-field="hotkey" value="${escapeHtml(button.hotkey || '')}" readonly><button type="button" class="button capture-hotkey">⌨ Cambiar</button></div><small class="field-hint">Capturado y convertido automáticamente para AHK.</small></div></div>
       <div class="form-grid equal"><div><label>Qué debe hacer</label><select data-field="action"><optgroup label="Contenido"><option value="text" ${button.action === 'text' ? 'selected' : ''}>Enviar texto aleatorio</option><option value="image_text" ${button.action === 'image_text' ? 'selected' : ''}>Pegar imagen + texto</option><option value="greeting_time" ${button.action === 'greeting_time' ? 'selected' : ''}>Saludo según horario + emoji</option></optgroup><optgroup label="Control de AutoHotkey"><option value="reload_script" ${button.action === 'reload_script' ? 'selected' : ''}>Recargar este script · Reload</option><option value="exit_script" ${button.action === 'exit_script' ? 'selected' : ''}>Cerrar este script · ExitApp</option><option value="pause_script" ${button.action === 'pause_script' ? 'selected' : ''}>Pausar o reanudar · Pause</option><option value="suspend_hotkeys" ${button.action === 'suspend_hotkeys' ? 'selected' : ''}>Suspender o activar atajos · Suspend</option><option value="no_action" ${button.action === 'no_action' ? 'selected' : ''}>Reservar atajo · Sin acción</option></optgroup></select><small class="field-hint action-hint">${escapeHtml(actionDescription(button.action))}</small></div><div class="image-field ${button.action === 'image_text' ? '' : 'hidden'}"><label>Imagen que se enviará</label><div class="image-picker-row"><input data-field="imagePath" value="${escapeHtml(button.imagePath || '')}" placeholder="Ninguna imagen seleccionada" readonly><button type="button" class="button choose-image">▧ Elegir imagen</button></div></div></div>
-      <div class="variants-field ${['text', 'image_text'].includes(button.action) ? '' : 'hidden'}"><div class="message-label-row"><label>Mensajes posibles · cada línea es una opción aleatoria</label><div class="quick-variables" aria-label="Insertar variable"><button type="button" data-token="clip" data-insert-variable="{clip}" title="Insertar texto copiado">{clip}</button><button type="button" data-token="hora" data-insert-variable="{hora}" title="Hora actual redondeada">{hora}</button><button type="button" data-token="antes" data-insert-variable="{antes}" title="Hora anterior redondeada">{antes}</button><button type="button" data-token="hm" data-insert-variable="{hm}" title="Hora y minuto actuales">{hm}</button><button type="button" data-token="hma" data-insert-variable="{hma}" title="Hora y minuto de una hora antes">{hma}</button><button type="button" data-token="nl" data-insert-variable="{nl}" title="Insertar un salto de línea en el mensaje">{nl}</button></div></div><div class="template-editor"><pre class="template-highlight" aria-hidden="true"></pre><textarea data-field="variants" placeholder="Escribí al menos un mensaje" spellcheck="false">${escapeHtml((button.variants || []).join('\n'))}</textarea></div><small class="field-hint">Usá {nl} si querés un salto dentro del mismo mensaje. Enter crea otra variante aleatoria.</small></div>
+      <div class="action-autosend ${['text', 'image_text', 'greeting_time'].includes(button.action) ? '' : 'hidden'}"><label class="toggle-card"><div><span>Enviar automáticamente esta barra</span><small>Envía después de completar solamente esta acción.</small></div><input data-field="autoSend" type="checkbox" ${button.autoSend === true ? 'checked' : ''}><span class="toggle-track"></span></label><label class="autosend-key ${button.autoSend === true ? '' : 'hidden'}"><span>Combinación para enviar</span><select data-field="autoSendMode"><option value="enter" ${button.autoSendMode !== 'ctrl_enter' ? 'selected' : ''}>Enter</option><option value="ctrl_enter" ${button.autoSendMode === 'ctrl_enter' ? 'selected' : ''}>Ctrl + Enter</option></select></label></div>
+      <div class="variants-field ${['text', 'image_text'].includes(button.action) ? '' : 'hidden'}"><div class="message-label-row"><label>Mensajes posibles · cada línea es una opción aleatoria</label><div class="message-tools"><button type="button" class="expand-text-button" title="Abrir editor ampliado">⛶ Editar en grande</button><div class="quick-variables" aria-label="Insertar variable"><button type="button" data-token="clip" data-insert-variable="{clip}" title="Insertar texto copiado">{clip}</button><button type="button" data-token="hora" data-insert-variable="{hora}" title="Hora actual redondeada">{hora}</button><button type="button" data-token="antes" data-insert-variable="{antes}" title="Hora anterior redondeada">{antes}</button><button type="button" data-token="hm" data-insert-variable="{hm}" title="Hora y minuto actuales">{hm}</button><button type="button" data-token="hma" data-insert-variable="{hma}" title="Hora y minuto de una hora antes">{hma}</button><button type="button" data-token="nl" data-insert-variable="{nl}" title="Insertar un salto de línea en el mensaje">{nl}</button></div></div></div><div class="template-editor"><pre class="template-highlight" aria-hidden="true"></pre><textarea data-field="variants" placeholder="Escribí al menos un mensaje" spellcheck="false">${escapeHtml((button.variants || []).join('\n'))}</textarea></div><small class="field-hint">Usá {nl} si querés un salto dentro del mismo mensaje. Seleccioná texto y pulsá Ctrl+F2 para cambiar todas sus coincidencias.</small></div>
       <div class="greeting-fields ${button.action === 'greeting_time' ? '' : 'hidden'}">
         <div class="greeting-grid"><div><label>Buenos días · uno por línea</label><textarea data-greeting="morning">${escapeHtml(greeting.morning.join('\n'))}</textarea></div><div><label>Buenas tardes · uno por línea</label><textarea data-greeting="afternoon">${escapeHtml(greeting.afternoon.join('\n'))}</textarea></div><div><label>Buenas noches · uno por línea</label><textarea data-greeting="night">${escapeHtml(greeting.night.join('\n'))}</textarea></div></div>
         <div class="greeting-options"><div><label>Emojis · separados por espacios</label><input data-greeting="emojis" value="${escapeHtml(greeting.emojis.join(' '))}"></div><div><label>Probabilidad de emoji</label><div class="number-unit"><input data-greeting="emojiProbability" type="number" min="0" max="100" value="${greeting.emojiProbability}"><b>%</b></div></div></div>
@@ -292,13 +365,15 @@ function renderButtons() {
       input.addEventListener('input', () => {
         button[input.dataset.field] = input.dataset.field === 'variants'
           ? input.value.split('\n').map(value => value.trim()).filter(Boolean)
-          : input.value;
+          : input.type === 'checkbox' ? input.checked : input.value;
         if (input.dataset.field === 'action') {
           card.querySelector('.image-field').classList.toggle('hidden', input.value !== 'image_text');
           card.querySelector('.variants-field').classList.toggle('hidden', !['text', 'image_text'].includes(input.value));
           card.querySelector('.greeting-fields').classList.toggle('hidden', input.value !== 'greeting_time');
+          card.querySelector('.action-autosend').classList.toggle('hidden', !['text', 'image_text', 'greeting_time'].includes(input.value));
           card.querySelector('.action-hint').textContent = actionDescription(input.value);
         }
+        if (input.dataset.field === 'autoSend') card.querySelector('.autosend-key').classList.toggle('hidden', !input.checked);
         setDirty(true);
         renderPreview();
         updateShell();
@@ -319,6 +394,7 @@ function renderButtons() {
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
       textarea.focus();
     }));
+    card.querySelector('.expand-text-button').onclick = () => openExpandedTextEditor(card.querySelector('[data-field="variants"]'));
     card.querySelector('.capture-hotkey').onclick = () => openHotkeyPicker(hotkey => { button.hotkey = hotkey; renderButtons(); renderPreview(); updateShell(); setDirty(true); }, button.hotkey);
     card.querySelector('.choose-image').onclick = async () => {
       try {
@@ -357,10 +433,35 @@ function renderPreview() {
     const empty = document.createElement('div'); empty.className = 'preview-empty'; empty.textContent = 'Las acciones aparecerán aquí.'; $('preview').appendChild(empty); return;
   }
   profile.buttons.forEach(button => {
-    const element = document.createElement('div'); element.className = 'preview-button';
-    element.innerHTML = `<strong>${escapeHtml(button.label || 'Acción')}</strong><small>${escapeHtml(button.hotkey || 'sin atajo')}</small>`;
+    const element = document.createElement('button'); element.type = 'button'; element.className = 'preview-button';
+    element.innerHTML = `<strong class="preview-label"><span>${escapeHtml(button.label || 'Acción')}</span></strong><small>${escapeHtml(button.hotkey || 'sin atajo')}</small>`;
+    element.title = `Ir a ${button.label || 'esta acción'}`;
+    element.addEventListener('click', () => focusActionCard(button.id));
     $('preview').appendChild(element);
+    requestAnimationFrame(() => {
+      const label = element.querySelector('.preview-label');
+      const text = label.querySelector('span');
+      const distance = Math.max(0, text.scrollWidth - label.clientWidth);
+      if (distance > 2) {
+        label.style.setProperty('--marquee-distance', `${distance}px`);
+        label.classList.add('marquee');
+      }
+    });
   });
+}
+
+function focusActionCard(buttonId) {
+  if (buttonSearchQuery) {
+    buttonSearchQuery = '';
+    $('buttonSearchInput').value = '';
+    renderButtons();
+  }
+  const card = [...document.querySelectorAll('.action-card')].find(element => element.dataset.buttonId === buttonId);
+  if (!card) return;
+  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  card.classList.remove('action-card-target');
+  requestAnimationFrame(() => card.classList.add('action-card-target'));
+  setTimeout(() => card.classList.remove('action-card-target'), 1800);
 }
 
 function actionDescription(action) {
@@ -429,6 +530,19 @@ $('toggleSearchBtn').onclick = () => {
 $('buttonSearchInput').addEventListener('input', event => { buttonSearchQuery = event.target.value; renderButtons(); });
 $('clearButtonSearch').onclick = () => { buttonSearchQuery = ''; $('buttonSearchInput').value = ''; renderButtons(); $('buttonSearchInput').focus(); };
 $('closeHotkeyBtn').onclick = closeHotkeyPicker;
+$('closeTextEditorBtn').onclick = closeExpandedTextEditor;
+$('cancelTextEditorBtn').onclick = closeExpandedTextEditor;
+$('replaceAllBtn').onclick = replaceAllExpandedText;
+$('expandedTextEditor').addEventListener('keydown', event => {
+  if (event.ctrlKey && event.key === 'F2') { event.preventDefault(); prepareExpandedReplacement(); }
+});
+$('applyTextEditorBtn').onclick = () => {
+  if (!expandedEditorSource) return closeExpandedTextEditor();
+  expandedEditorSource.value = $('expandedTextEditor').value;
+  expandedEditorSource.dispatchEvent(new Event('input', { bubbles: true }));
+  closeExpandedTextEditor();
+  showToast('Texto actualizado en la barra.');
+};
 $('cancelHotkeyBtn').onclick = closeHotkeyPicker;
 $('acceptHotkeyBtn').onclick = () => { if (!capturedHotkey || !hotkeyReceiver) return; const receiver = hotkeyReceiver; const value = capturedHotkey.ahk; closeHotkeyPicker(); receiver(value); };
 document.addEventListener('keydown', event => {
@@ -454,7 +568,6 @@ mouseCapturePad.addEventListener('pointerleave', () => mouseCapturePad.classList
 $('themeSelect').onchange = event => applyTheme(event.target.value);
 $('toggleProfileSettings').onclick = () => $('profileSettingsPanel').classList.toggle('hidden');
 $('settingSendMode').onchange = event => updateProfileSetting('sendMode', event.target.value);
-$('settingAutoSend').onchange = event => updateProfileSetting('autoSend', event.target.checked);
 Object.entries(SETTINGS_FIELDS).forEach(([id, key]) => {
   $(id).addEventListener('input', event => updateProfileSetting(key, Math.max(0, Math.min(60000, Number.parseInt(event.target.value, 10) || 0))));
 });
@@ -488,6 +601,22 @@ $('pauseBtn').onclick = async () => {
     showToast(result.state === 'paused' ? 'AHK pausado.' : 'AHK reanudado.');
   } catch (error) { showToast(error.message || 'No se pudo cambiar la pausa.', 'error'); }
 };
+$('reloadBtn').onclick = async () => {
+  const profile = currentProfile(); if (!profile) return;
+  const error = validateProfile(profile); if (error) { showToast(error, 'error'); return; }
+  if (!await save(false)) return;
+  $('reloadBtn').disabled = true;
+  $('reloadBtn').textContent = '↻ Recargando…';
+  try {
+    const result = await window.api.reloadAhk(profile);
+    runtimeStates.set(profile.id, result.state);
+    renderRuntime();
+    showToast('AHK recargado. Los cambios ya están activos.');
+  } catch (error) {
+    renderRuntime();
+    showToast(error.message || 'No se pudo recargar el AHK.', 'error');
+  }
+};
 $('stopBtn').onclick = async () => {
   const profile = currentProfile(); if (!profile) return;
   try { await window.api.stopAhk(profile.id); runtimeStates.set(profile.id, 'stopped'); renderRuntime(); showToast('AHK cerrado.'); }
@@ -512,12 +641,34 @@ $('updateActionBtn').onclick = async () => {
 };
 $('deleteProfileBtn').onclick = () => $('confirmDialog').classList.remove('hidden');
 $('cancelDeleteBtn').onclick = () => $('confirmDialog').classList.add('hidden');
-$('confirmDeleteBtn').onclick = async () => {
-  state.profiles = state.profiles.filter(profile => profile.id !== selectedProfileId);
+async function removeSelectedProfileFromApp() {
+  const removedId = selectedProfileId;
+  state.profiles = state.profiles.filter(profile => profile.id !== removedId);
   selectedProfileId = state.profiles[0]?.id || null;
   $('confirmDialog').classList.add('hidden');
   await window.api.saveProfiles(state); renderProfiles();
   if (selectedProfileId) selectProfile(selectedProfileId); else { $('editor').classList.add('hidden'); $('emptyState').classList.remove('hidden'); updateShell(); }
-  showToast('Perfil eliminado.');
+}
+$('deleteAppOnlyBtn').onclick = async () => {
+  await removeSelectedProfileFromApp();
+  showToast('Perfil eliminado de ZeroHK.');
+};
+$('deleteAhkOnlyBtn').onclick = async () => {
+  const profile = currentProfile(); if (!profile) return;
+  try {
+    const result = await window.api.deleteProfileAhk(profile);
+    runtimeStates.set(profile.id, 'stopped');
+    $('confirmDialog').classList.add('hidden'); renderRuntime();
+    showToast(result.removed ? 'Barra AHK detenida y eliminada.' : 'La barra fue detenida; no había un archivo generado.');
+  } catch (error) { showToast(error.message || 'No se pudo eliminar la barra AHK.', 'error'); }
+};
+$('deleteBothBtn').onclick = async () => {
+  const profile = currentProfile(); if (!profile) return;
+  try {
+    await window.api.deleteProfileAhk(profile);
+    runtimeStates.delete(profile.id);
+    await removeSelectedProfileFromApp();
+    showToast('Perfil y barra AHK eliminados.');
+  } catch (error) { showToast(error.message || 'No se pudo completar la eliminación.', 'error'); }
 };
 load();

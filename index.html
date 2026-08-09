@@ -14,11 +14,13 @@
   <link rel="stylesheet" href="styles-settings.css">
   <link rel="stylesheet" href="styles-variables.css">
   <link rel="stylesheet" href="styles-dynamic-actions.css">
+  <link rel="stylesheet" href="styles-branding.css">
+  <link rel="stylesheet" href="styles-zeroone.css">
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">Z</span><div><strong>ZeroHK</strong><small>AHK Studio</small></div></div>
+      <div class="brand"><span class="brand-mark"><img src="assets/zerohk-icon.png" alt=""></span><div><strong class="brand-wordmark"><span>Zero</span><em>HK</em></strong><small>AHK Studio</small></div></div>
       <div class="sidebar-heading"><span>PERFILES</span><span id="profileCount" class="count">0</span></div>
       <button id="newProfileBtn" class="button primary wide">＋ Nuevo perfil</button>
       <button id="importBtn" class="button wide import-button">⇩ Importar archivo</button>
@@ -64,7 +66,6 @@
           <div class="settings-panel-heading"><div><span class="eyebrow">COMPORTAMIENTO DEL PERFIL</span><h2>Envío, portapapeles y esperas</h2><p>Estos valores se aplican solamente a los botones de este perfil.</p></div><button id="resetProfileSettings" class="button">Restaurar valores</button></div>
           <div class="settings-layout">
             <label class="settings-card"><span>Modo de texto</span><select id="settingSendMode"><option value="clipboard">Pegar de forma segura · Ctrl+V</option><option value="write">Escribir directamente · SendText</option></select><small>El pegado seguro conserva y restaura el portapapeles.</small></label>
-            <label class="settings-card toggle-card"><div><span>Enviar automáticamente</span><small>Presiona Enter después de terminar el texto o la imagen.</small></div><input id="settingAutoSend" type="checkbox"><span class="toggle-track"></span></label>
             <label class="settings-card"><span>Espera antes de pegar</span><div class="number-unit"><input id="settingBeforePasteDelay" type="number" min="0" max="60000" step="10"><b>ms</b></div></label>
             <label class="settings-card"><span>Espera mínima de texto</span><div class="number-unit"><input id="settingTextMinDelay" type="number" min="0" max="60000" step="10"><b>ms</b></div></label>
             <label class="settings-card"><span>Espera máxima de texto</span><div class="number-unit"><input id="settingTextMaxDelay" type="number" min="0" max="60000" step="10"><b>ms</b></div></label>
@@ -78,7 +79,7 @@
 
         <div id="runtimeBar" class="runtime-bar panel" data-state="stopped">
           <div class="runtime-status"><span class="runtime-dot"></span><div><strong id="runtimeTitle">AHK detenido</strong><small id="runtimeDetail">Generá e iniciá este perfil cuando esté listo.</small></div></div>
-          <div class="runtime-actions"><button id="pauseBtn" class="button" disabled>⏸ Pausar</button><button id="stopBtn" class="button danger" disabled>■ Cerrar AHK</button></div>
+          <div class="runtime-actions"><button id="reloadBtn" class="button" disabled>↻ Recargar AHK</button><button id="pauseBtn" class="button" disabled>⏸ Pausar</button><button id="stopBtn" class="button danger" disabled>■ Cerrar AHK</button></div>
         </div>
 
         <div class="editor-grid">
@@ -97,7 +98,21 @@
     </main>
   </div>
   <div id="toast" class="toast" role="status"></div>
-  <div id="confirmDialog" class="dialog-backdrop hidden"><div class="dialog panel"><h2>¿Eliminar este perfil?</h2><p>Esta acción elimina el perfil guardado y no se puede deshacer.</p><div><button id="cancelDeleteBtn" class="button">Cancelar</button><button id="confirmDeleteBtn" class="button danger">Sí, eliminar</button></div></div></div>
+  <div id="textEditorDialog" class="dialog-backdrop hidden">
+    <div class="text-editor-dialog panel" role="dialog" aria-modal="true" aria-labelledby="textEditorTitle">
+      <div class="text-editor-heading"><div><span class="eyebrow">EDITOR AMPLIADO</span><h2 id="textEditorTitle">Editar mensajes</h2><p>Editá todo el contenido o reemplazá el mismo texto en todas sus apariciones.</p></div><button id="closeTextEditorBtn" class="icon-button" aria-label="Cerrar">✕</button></div>
+      <div class="replace-toolbar">
+        <label><span>Buscar texto igual</span><input id="replaceFindInput" autocomplete="off" placeholder="Seleccioná un texto y pulsá Ctrl+F2"></label>
+        <span class="replace-arrow">→</span>
+        <label><span>Reemplazar por</span><input id="replaceWithInput" autocomplete="off" placeholder="Nuevo texto"></label>
+        <button id="replaceAllBtn" class="button" type="button">Reemplazar todo</button>
+      </div>
+      <div id="replaceResult" class="replace-result">Consejo: dentro del editor, seleccioná cualquier texto y pulsá Ctrl+F2.</div>
+      <textarea id="expandedTextEditor" spellcheck="false" aria-label="Contenido completo de los mensajes"></textarea>
+      <div class="text-editor-footer"><span><kbd>Ctrl</kbd> + <kbd>F2</kbd> busca todas las coincidencias de la selección.</span><div><button id="cancelTextEditorBtn" class="button">Cancelar</button><button id="applyTextEditorBtn" class="button primary">Aplicar cambios</button></div></div>
+    </div>
+  </div>
+  <div id="confirmDialog" class="dialog-backdrop hidden"><div class="dialog delete-scope-dialog panel"><h2>¿Qué querés eliminar?</h2><p>Elegí si querés quitar el perfil de ZeroHK, borrar su archivo AHK generado o eliminar ambos.</p><div class="delete-scope-actions"><button id="deleteAppOnlyBtn" class="button danger"><strong>Solo de ZeroHK</strong><small>Quita el perfil de la aplicación.</small></button><button id="deleteAhkOnlyBtn" class="button danger"><strong>Solo la barra AHK</strong><small>La detiene y borra el archivo generado.</small></button><button id="deleteBothBtn" class="button danger"><strong>Eliminar ambos</strong><small>Quita el perfil y también su barra AHK.</small></button></div><div class="dialog-footer"><button id="cancelDeleteBtn" class="button">Cancelar</button></div></div></div>
   <div id="hotkeyDialog" class="dialog-backdrop hidden">
     <div class="keyboard-dialog panel" role="dialog" aria-modal="true" aria-labelledby="hotkeyTitle">
       <div class="keyboard-heading"><div><span class="eyebrow">CAPTURA DE ATAJO</span><h2 id="hotkeyTitle">Pulsá una tecla o combinación</h2><p>Mantené Ctrl, Alt, Mayús, Alt Gr o Windows y pulsá la tecla final. También podés usar el teclado visual español.</p></div><button id="closeHotkeyBtn" class="icon-button" aria-label="Cerrar">✕</button></div>
