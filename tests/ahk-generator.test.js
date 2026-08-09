@@ -66,6 +66,28 @@ F8:: {
   assert.equal(profile.buttons[2].variants[0], '{antes}hs - {hora}hs{nl}Banca actual: {nl}Fichas actuales: ');
 });
 
+test('importa mensajes directos, concatenados, constantes y catálogo de atajos', () => {
+  const source = `
+; - Shift + D      Informacion de retiros
+; - Shift + P      Explicacion de premio neto
+global BRAND := "SLOTEAMOS"
++d:: {
+  msg := "Retiros de " BRAND
+    . "\`nMinimo: $5.000"
+  PasteMessage(msg)
+}
++p:: {
+  PasteMessage("Premio neto", true)
+}`;
+  const profile = parseProfileAhk(source, 'Importado');
+  assert.deepEqual(profile.buttons.map(button => button.action), ['text', 'text']);
+  assert.equal(profile.buttons[0].label, 'Informacion de retiros');
+  assert.equal(profile.buttons[0].variants[0], 'Retiros de SLOTEAMOS{nl}Minimo: $5.000');
+  assert.equal(profile.buttons[1].label, 'Explicacion de premio neto');
+  assert.equal(profile.buttons[1].variants[0], 'Premio neto');
+  assert.equal(profile.buttons[1].autoSend, true);
+});
+
 test('genera acciones nativas de control AutoHotkey', () => {
   const actions = [
     ['reload_script', 'Reload()'],

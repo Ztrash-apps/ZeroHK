@@ -1,5 +1,17 @@
 # Historial de cambios
 
+## 0.2.12 - 2026-08-09
+
+### Importador AHK ampliado
+
+- Reconoce mensajes enviados directamente mediante `PasteMessage` y `SendText`.
+- Importa variables `msg` concatenadas en varias líneas y constantes globales de texto.
+- Convierte valores dinámicos del portapapeles a `{clip}`.
+- Detecta envío automático en `SendVariant` y `PasteMessage`.
+- Importa saludos separados por mañana, tarde y noche.
+- Recupera los nombres de las acciones desde el catálogo comentado de atajos.
+- Reconoce las 28 acciones de `SLOTEAMOS_ZABOMOD.ahk` sin clasificarlas como acciones vacías.
+
 ## 0.2.11 - 2026-08-09
 
 ### Subida fiable de imágenes
