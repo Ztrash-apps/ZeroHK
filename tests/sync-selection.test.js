@@ -3,7 +3,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { ZeroHKSyncService, mergeGroupRows, profileDestination } = require('../sync-service');
+const { ZeroHKSyncService, mergeGroupRows, profileDestination, syncError } = require('../sync-service');
+
+test('convierte errores de Supabase en mensajes legibles para Electron', () => {
+  const error = syncError({ message: 'Código inválido o vencido', code: 'P0001' });
+  assert.equal(error instanceof Error, true);
+  assert.equal(error.message, 'Código inválido o vencido');
+  assert.equal(error.code, 'P0001');
+  assert.notEqual(String(error), '[object Object]');
+});
 
 test('la interfaz muestra un único destino para el perfil completo', () => {
   const root = path.join(__dirname, '..');
@@ -69,7 +77,7 @@ test('desvincular conserva las barras localmente y requiere confirmación', () =
   const root = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const renderer = fs.readFileSync(path.join(root, 'renderer.js'), 'utf8');
-  const service = fs.readFileSync(path.join(root, 'sync-service.js'), 'utf8');
+const service = fs.readFileSync(path.join(root, 'sync-service.js'), 'utf8');
   assert.match(html, /id="leaveGroupDialog"/);
   assert.match(html, /id="confirmLeaveGroupBtn"/);
   assert.match(renderer, /data-leave-group/);

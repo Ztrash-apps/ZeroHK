@@ -49,3 +49,11 @@ test('confirma visualmente cuando otra PC utiliza el código', () => {
   assert.match(renderer, /PC CONECTADA/);
   assert.match(renderer, /has-linked-pcs/);
 });
+test('reinicia el código al crear otro grupo y permite copiarlo', () => {
+  const preload = fs.readFileSync('preload.js', 'utf8');
+  assert.match(html, /id="copySyncCodeBtn"/);
+  assert.match(renderer, /function resetSyncCreatePanel/);
+  assert.match(renderer, /if \(!joining\) resetSyncCreatePanel\(\)/);
+  assert.match(renderer, /window\.api\.copyText\(code\)/);
+  assert.match(preload, /clipboard\.writeText/);
+});

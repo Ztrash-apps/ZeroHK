@@ -164,6 +164,20 @@ function pairingMembers(groupId, groups = syncGroups) {
   return groups.find(group => group.id === groupId)?.members || [];
 }
 
+function resetSyncCreatePanel() {
+  clearInterval(syncCodeTimer); syncCodeTimer = null;
+  clearInterval(syncPairingPollTimer); syncPairingPollTimer = null;
+  pairingGroupId = null; pairingMemberIds = new Set(); syncCodeExpiresAt = 0;
+  $('syncCreatePanel').classList.remove('pairing-complete');
+  $('syncNewGroupName').disabled = false; $('syncNewGroupName').value = '';
+  $('syncGeneratedCode').textContent = 'ZHK · · · · · ·';
+  $('copySyncCodeBtn').classList.add('hidden');
+  $('syncExpiryLabel').textContent = 'Generá un código temporal';
+  $('syncExpiryTime').textContent = '05:00'; $('syncExpiryBar').style.transform = 'scaleX(0)';
+  $('syncCodeHint').textContent = 'Las PCs de otros grupos no tendrán acceso.';
+  $('generatePairCodeBtn').textContent = 'Crear grupo y generar código';
+}
+
 async function checkPairingConnection() {
   if (!pairingGroupId || Date.now() >= syncCodeExpiresAt) return;
   try {
@@ -202,6 +216,7 @@ async function generateSyncCode(groupId = null) {
     pairingMemberIds = new Set(pairingMembers(pairingGroupId, status.groups || []).map(member => member.id));
     $('syncNewGroupName').disabled = true;
     $('syncGeneratedCode').textContent = result.code;
+    $('copySyncCodeBtn').classList.remove('hidden');
     $('syncCodeHint').textContent = 'Ingresá este código en la otra PC. Solo puede utilizarse una vez.';
     syncCodeExpiresAt = new Date(result.expires_at).getTime();
     clearInterval(syncCodeTimer); clearInterval(syncPairingPollTimer);
@@ -716,6 +731,14 @@ $('confirmLeaveGroupBtn').onclick = async () => {
   finally { $('confirmLeaveGroupBtn').disabled = false; $('confirmLeaveGroupBtn').textContent = 'Desvincular esta PC'; }
 };
 $('generatePairCodeBtn').onclick = () => generateSyncCode(pairingGroupId);
+$('copySyncCodeBtn').onclick = () => {
+  const code = $('syncGeneratedCode').textContent.trim();
+  if (!/^ZHK-\d{3}-\d{3}$/.test(code)) return;
+  window.api.copyText(code);
+  $('copySyncCodeBtn').classList.add('copied'); $('copySyncCodeBtn').innerHTML = '<span>✓</span> Copiado';
+  showToast('Código copiado.');
+  setTimeout(() => { $('copySyncCodeBtn').classList.remove('copied'); $('copySyncCodeBtn').innerHTML = '<span>⧉</span> Copiar'; }, 1600);
+};
 $('syncPairCode').addEventListener('input', event => {
   let value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (value.startsWith('ZHK')) value = `ZHK-${value.slice(3, 6)}${value.length > 6 ? `-${value.slice(6, 9)}` : ''}`;
@@ -732,13 +755,14 @@ $('joinSyncBtn').onclick = async () => {
     $('syncDialog').classList.add('hidden');
     showToast(`PC vinculada: ${result.deviceName}`);
   } catch (error) {
-    $('syncJoinHint').textContent = error.message || 'Código inválido o vencido.';
-    showToast(error.message || 'No se pudo conectar esta PC.', 'error');
+    const message = String(error?.message || '').replace(/^Error invoking remote method 'sync:join':\s*/i, '') || 'Código inválido o vencido.';
+    $('syncJoinHint').textContent = message;
+    showToast(message, 'error');
   } finally { $('joinSyncBtn').textContent = 'Conectar esta PC'; $('joinSyncBtn').disabled = !/^ZHK-\d{3}-\d{3}$/.test($('syncPairCode').value); }
 };
 document.querySelectorAll('[data-sync-mode]').forEach(button => button.addEventListener('click', () => {
   const joining = button.dataset.syncMode === 'join';
-  if (!joining) { pairingGroupId = null; $('syncNewGroupName').disabled = false; $('syncNewGroupName').value = ''; $('generatePairCodeBtn').textContent = 'Crear grupo y generar código'; }
+  if (!joining) resetSyncCreatePanel();
   document.querySelectorAll('[data-sync-mode]').forEach(option => option.classList.toggle('active', option === button));
   $('syncCreatePanel').classList.toggle('hidden', joining);
   $('syncJoinPanel').classList.toggle('hidden', !joining);

@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, clipboard } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
   loadProfiles: () => ipcRenderer.invoke('profiles:load'),
@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   leaveSyncGroup: groupId => ipcRenderer.invoke('sync:leave-group', groupId),
   cleanupLegacySync: () => ipcRenderer.invoke('sync:cleanup-legacy'),
   pullSyncState: () => ipcRenderer.invoke('sync:pull'),
+  copyText: text => clipboard.writeText(String(text || '')),
   onSyncStatus: callback => ipcRenderer.on('sync:status', (_event, value) => callback(value)),
   startAhk: profile => ipcRenderer.invoke('ahk:start', profile),
   reloadAhk: profile => ipcRenderer.invoke('ahk:reload', profile),
