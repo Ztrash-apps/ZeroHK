@@ -12,6 +12,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test --test-isolation=none",
+    "build": "electron-builder --win nsis --publish never",
     "dist": "electron-builder --win nsis --publish never",
     "release": "electron-builder --win nsis --publish always"
   },

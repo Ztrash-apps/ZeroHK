@@ -1,5 +1,6 @@
 const THEMES = ['eva-01', 'eva-00', 'eva-02', 'eva-05', 'eva-13', 'rei'];
 const THEME_COLORS = { 'eva-01': '#09060f', 'eva-00': '#0d0c08', 'eva-02': '#110607', 'eva-05': '#080d09', 'eva-13': '#050812', rei: '#06111b' };
+const DEFAULT_PROFILE_SETTINGS = Object.freeze({ sendMode: 'clipboard', autoSend: false, beforePasteDelay: 40, textMinDelay: 80, textMaxDelay: 100, imageClipboardDelay: 300, imageLoadDelay: 1200, imageTextDelay: 250, restoreDelay: 150, emojiProbability: 80 });
 let state = { profiles: [] };
 let selectedProfileId = null;
 let dirty = false;
@@ -14,8 +15,34 @@ const $ = id => document.getElementById(id);
 
 function newId() { return crypto.randomUUID(); }
 function currentProfile() { return state.profiles.find(profile => profile.id === selectedProfileId); }
+function ensureProfileShape(profile) {
+  profile.buttons = Array.isArray(profile.buttons) ? profile.buttons : [];
+  profile.settings = { ...DEFAULT_PROFILE_SETTINGS, ...(profile.settings || {}) };
+  return profile;
+}
+function defaultGreeting() {
+  return { morning: ['Buenos días'], afternoon: ['Buenas tardes'], night: ['Buenas noches'], emojis: ['🙂', '👋', '✨'], emojiProbability: 80 };
+}
+function ensureGreeting(button) { button.greeting = { ...defaultGreeting(), ...(button.greeting || {}) }; return button.greeting; }
 function escapeHtml(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+}
+function highlightedTemplate(value) {
+  return escapeHtml(value).replace(/\{(?:clip|hora|antes|hm|hma|nl|portapapeles|hora anterior)\}/g, token => {
+    const name = token.slice(1, -1).replaceAll(' ', '-');
+    return `<mark class="template-token token-${name}">${token}</mark>`;
+  }) + '\n';
+}
+function setupTemplateEditor(card) {
+  const textarea = card.querySelector('[data-field="variants"]');
+  const highlight = card.querySelector('.template-highlight');
+  const refresh = () => { highlight.innerHTML = highlightedTemplate(textarea.value); };
+  textarea.addEventListener('input', refresh);
+  textarea.addEventListener('scroll', () => {
+    highlight.scrollTop = textarea.scrollTop;
+    highlight.scrollLeft = textarea.scrollLeft;
+  });
+  refresh();
 }
 function setDirty(value = true) {
   dirty = value;
@@ -39,6 +66,7 @@ async function load() {
   applyTheme(localStorage.getItem('zerohk.theme') || 'eva-01');
   try {
     state = await window.api.loadProfiles();
+    state.profiles.forEach(ensureProfileShape);
     renderProfiles();
     if (state.profiles.length) selectProfile(state.profiles[0].id);
     updateShell();
@@ -118,6 +146,7 @@ function selectProfile(profileId) {
   $('emptyState').classList.add('hidden');
   $('editor').classList.remove('hidden');
   $('profileName').value = profile.name || '';
+  populateProfileSettings(profile);
   buttonSearchQuery = '';
   $('buttonSearchInput').value = '';
   $('buttonSearchBar').classList.add('hidden');
@@ -128,7 +157,7 @@ function selectProfile(profileId) {
 }
 
 function createProfile() {
-  const profile = { id: newId(), name: `Perfil ${state.profiles.length + 1}`, version: 1, buttons: [] };
+  const profile = { id: newId(), name: `Perfil ${state.profiles.length + 1}`, version: 1, settings: { ...DEFAULT_PROFILE_SETTINGS }, buttons: [] };
   state.profiles.push(profile);
   selectProfile(profile.id);
   setDirty(true);
@@ -136,15 +165,34 @@ function createProfile() {
   $('profileName').select();
 }
 
+const SETTINGS_FIELDS = {
+  settingBeforePasteDelay: 'beforePasteDelay', settingTextMinDelay: 'textMinDelay', settingTextMaxDelay: 'textMaxDelay',
+  settingImageClipboardDelay: 'imageClipboardDelay', settingImageLoadDelay: 'imageLoadDelay', settingImageTextDelay: 'imageTextDelay', settingRestoreDelay: 'restoreDelay'
+};
+
+function populateProfileSettings(profile) {
+  ensureProfileShape(profile);
+  $('settingSendMode').value = profile.settings.sendMode;
+  $('settingAutoSend').checked = profile.settings.autoSend;
+  Object.entries(SETTINGS_FIELDS).forEach(([id, key]) => { $(id).value = profile.settings[key]; });
+}
+
+function updateProfileSetting(key, value) {
+  const profile = currentProfile(); if (!profile) return;
+  profile.settings[key] = value; setDirty(true);
+}
+
 function commitNewAction(hotkey) {
   const profile = currentProfile();
   if (!profile) return;
-  profile.buttons.push({ id: newId(), label: 'Nueva acción', hotkey, action: 'text', variants: ['Mensaje de ejemplo'], imagePath: 'C:\\RUTA\\BONO.jpg' });
+  profile.buttons.unshift({ id: newId(), label: 'Nueva acción', hotkey, action: 'text', variants: ['Mensaje de ejemplo'], imagePath: 'C:\\RUTA\\BONO.jpg' });
+  buttonSearchQuery = '';
+  $('buttonSearchInput').value = '';
   renderButtons();
   renderPreview();
   setDirty(true);
   updateShell();
-  $('buttonsList').lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('buttonsList').firstElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function addAction() { openHotkeyPicker(hotkey => commitNewAction(hotkey)); }
@@ -219,7 +267,7 @@ function renderButtons() {
   const visibleButtons = profile.buttons
     .map((button, index) => ({ button, index }))
     .filter(({ button }) => !normalizedQuery || normalizeSearch([
-      button.label, button.hotkey, actionDescription(button.action), ...(button.variants || []), button.imagePath
+      button.label, button.hotkey, actionDescription(button.action), ...(button.variants || []), button.imagePath, JSON.stringify(button.greeting || {})
     ].join(' ')).includes(normalizedQuery));
   if (!visibleButtons.length && normalizedQuery) {
     const empty = document.createElement('div'); empty.className = 'search-empty';
@@ -227,13 +275,19 @@ function renderButtons() {
     $('buttonsList').appendChild(empty); return;
   }
   visibleButtons.forEach(({ button, index }) => {
+    const greeting = ensureGreeting(button);
     const card = document.createElement('article');
     card.className = 'action-card';
     card.innerHTML = `
       <div class="action-card-header"><div class="action-index"><span>${index + 1}</span> Acción</div><button class="button danger remove-action">Eliminar</button></div>
       <div class="form-grid"><div><label>Nombre visible</label><input data-field="label" value="${escapeHtml(button.label || '')}" placeholder="Ej: Extra activo"></div><div><label>Atajo AHK</label><div class="hotkey-input-row"><input data-field="hotkey" value="${escapeHtml(button.hotkey || '')}" readonly><button type="button" class="button capture-hotkey">⌨ Cambiar</button></div><small class="field-hint">Capturado y convertido automáticamente para AHK.</small></div></div>
-      <div class="form-grid equal"><div><label>Qué debe hacer</label><select data-field="action"><optgroup label="Contenido"><option value="text" ${button.action === 'text' ? 'selected' : ''}>Enviar texto aleatorio</option><option value="image_text" ${button.action === 'image_text' ? 'selected' : ''}>Pegar imagen + escribir texto</option></optgroup><optgroup label="Control de AutoHotkey"><option value="reload_script" ${button.action === 'reload_script' ? 'selected' : ''}>Recargar este script · Reload</option><option value="exit_script" ${button.action === 'exit_script' ? 'selected' : ''}>Cerrar este script · ExitApp</option><option value="pause_script" ${button.action === 'pause_script' ? 'selected' : ''}>Pausar o reanudar · Pause</option><option value="suspend_hotkeys" ${button.action === 'suspend_hotkeys' ? 'selected' : ''}>Suspender o activar atajos · Suspend</option></optgroup></select><small class="field-hint action-hint">${escapeHtml(actionDescription(button.action))}</small></div><div class="image-field ${button.action === 'image_text' ? '' : 'hidden'}"><label>Imagen que se enviará</label><div class="image-picker-row"><input data-field="imagePath" value="${escapeHtml(button.imagePath || '')}" placeholder="Ninguna imagen seleccionada" readonly><button type="button" class="button choose-image">▧ Elegir imagen</button></div></div></div>
-      <div class="variants-field ${['text', 'image_text'].includes(button.action) ? '' : 'hidden'}"><label>Mensajes posibles · uno por línea</label><textarea data-field="variants" placeholder="Escribí al menos un mensaje">${escapeHtml((button.variants || []).join('\n'))}</textarea><small class="field-hint">Al usar el atajo se elegirá una variante al azar.</small></div>`;
+      <div class="form-grid equal"><div><label>Qué debe hacer</label><select data-field="action"><optgroup label="Contenido"><option value="text" ${button.action === 'text' ? 'selected' : ''}>Enviar texto aleatorio</option><option value="image_text" ${button.action === 'image_text' ? 'selected' : ''}>Pegar imagen + texto</option><option value="greeting_time" ${button.action === 'greeting_time' ? 'selected' : ''}>Saludo según horario + emoji</option></optgroup><optgroup label="Control de AutoHotkey"><option value="reload_script" ${button.action === 'reload_script' ? 'selected' : ''}>Recargar este script · Reload</option><option value="exit_script" ${button.action === 'exit_script' ? 'selected' : ''}>Cerrar este script · ExitApp</option><option value="pause_script" ${button.action === 'pause_script' ? 'selected' : ''}>Pausar o reanudar · Pause</option><option value="suspend_hotkeys" ${button.action === 'suspend_hotkeys' ? 'selected' : ''}>Suspender o activar atajos · Suspend</option><option value="no_action" ${button.action === 'no_action' ? 'selected' : ''}>Reservar atajo · Sin acción</option></optgroup></select><small class="field-hint action-hint">${escapeHtml(actionDescription(button.action))}</small></div><div class="image-field ${button.action === 'image_text' ? '' : 'hidden'}"><label>Imagen que se enviará</label><div class="image-picker-row"><input data-field="imagePath" value="${escapeHtml(button.imagePath || '')}" placeholder="Ninguna imagen seleccionada" readonly><button type="button" class="button choose-image">▧ Elegir imagen</button></div></div></div>
+      <div class="variants-field ${['text', 'image_text'].includes(button.action) ? '' : 'hidden'}"><div class="message-label-row"><label>Mensajes posibles · cada línea es una opción aleatoria</label><div class="quick-variables" aria-label="Insertar variable"><button type="button" data-token="clip" data-insert-variable="{clip}" title="Insertar texto copiado">{clip}</button><button type="button" data-token="hora" data-insert-variable="{hora}" title="Hora actual redondeada">{hora}</button><button type="button" data-token="antes" data-insert-variable="{antes}" title="Hora anterior redondeada">{antes}</button><button type="button" data-token="hm" data-insert-variable="{hm}" title="Hora y minuto actuales">{hm}</button><button type="button" data-token="hma" data-insert-variable="{hma}" title="Hora y minuto de una hora antes">{hma}</button><button type="button" data-token="nl" data-insert-variable="{nl}" title="Insertar un salto de línea en el mensaje">{nl}</button></div></div><div class="template-editor"><pre class="template-highlight" aria-hidden="true"></pre><textarea data-field="variants" placeholder="Escribí al menos un mensaje" spellcheck="false">${escapeHtml((button.variants || []).join('\n'))}</textarea></div><small class="field-hint">Usá {nl} si querés un salto dentro del mismo mensaje. Enter crea otra variante aleatoria.</small></div>
+      <div class="greeting-fields ${button.action === 'greeting_time' ? '' : 'hidden'}">
+        <div class="greeting-grid"><div><label>Buenos días · uno por línea</label><textarea data-greeting="morning">${escapeHtml(greeting.morning.join('\n'))}</textarea></div><div><label>Buenas tardes · uno por línea</label><textarea data-greeting="afternoon">${escapeHtml(greeting.afternoon.join('\n'))}</textarea></div><div><label>Buenas noches · uno por línea</label><textarea data-greeting="night">${escapeHtml(greeting.night.join('\n'))}</textarea></div></div>
+        <div class="greeting-options"><div><label>Emojis · separados por espacios</label><input data-greeting="emojis" value="${escapeHtml(greeting.emojis.join(' '))}"></div><div><label>Probabilidad de emoji</label><div class="number-unit"><input data-greeting="emojiProbability" type="number" min="0" max="100" value="${greeting.emojiProbability}"><b>%</b></div></div></div>
+      </div>`;
+    setupTemplateEditor(card);
     card.querySelectorAll('[data-field]').forEach(input => {
       input.addEventListener('input', () => {
         button[input.dataset.field] = input.dataset.field === 'variants'
@@ -242,6 +296,7 @@ function renderButtons() {
         if (input.dataset.field === 'action') {
           card.querySelector('.image-field').classList.toggle('hidden', input.value !== 'image_text');
           card.querySelector('.variants-field').classList.toggle('hidden', !['text', 'image_text'].includes(input.value));
+          card.querySelector('.greeting-fields').classList.toggle('hidden', input.value !== 'greeting_time');
           card.querySelector('.action-hint').textContent = actionDescription(input.value);
         }
         setDirty(true);
@@ -249,6 +304,21 @@ function renderButtons() {
         updateShell();
       });
     });
+    card.querySelector('select[data-field="action"]').addEventListener('pointerdown', event => reserveDropdownSpace(event.currentTarget), { capture: true });
+    card.querySelectorAll('[data-greeting]').forEach(input => input.addEventListener('input', () => {
+      const field = input.dataset.greeting;
+      if (field === 'emojiProbability') greeting[field] = Math.max(0, Math.min(100, Number.parseInt(input.value, 10) || 0));
+      else if (field === 'emojis') greeting[field] = input.value.split(/\s+/).filter(Boolean);
+      else greeting[field] = input.value.split('\n').map(value => value.trim()).filter(Boolean);
+      setDirty(true);
+    }));
+    card.querySelectorAll('[data-insert-variable]').forEach(variableButton => variableButton.addEventListener('click', () => {
+      const textarea = card.querySelector('[data-field="variants"]');
+      const token = variableButton.dataset.insertVariable;
+      textarea.setRangeText(token, textarea.selectionStart, textarea.selectionEnd, 'end');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      textarea.focus();
+    }));
     card.querySelector('.capture-hotkey').onclick = () => openHotkeyPicker(hotkey => { button.hotkey = hotkey; renderButtons(); renderPreview(); updateShell(); setDirty(true); }, button.hotkey);
     card.querySelector('.choose-image').onclick = async () => {
       try {
@@ -271,6 +341,15 @@ function normalizeSearch(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
 
+function reserveDropdownSpace(select) {
+  const workspace = document.querySelector('.workspace');
+  if (!workspace) return;
+  const rect = select.getBoundingClientRect();
+  const desiredSpace = 360;
+  const availableSpace = window.innerHeight - rect.bottom - 18;
+  if (availableSpace < desiredSpace) workspace.scrollTop += desiredSpace - availableSpace;
+}
+
 function renderPreview() {
   const profile = currentProfile();
   $('preview').replaceChildren();
@@ -288,10 +367,12 @@ function actionDescription(action) {
   return ({
     text: 'Elige y escribe una variante al azar.',
     image_text: 'Pega la imagen elegida y después escribe una variante.',
+    greeting_time: 'Elige un saludo por horario y agrega un emoji según su probabilidad.',
     reload_script: 'Vuelve a cargar el archivo AHK y aplica sus cambios.',
     exit_script: 'Cierra completamente este script AHK.',
     pause_script: 'Alterna entre ejecución pausada y reanudada.',
-    suspend_hotkeys: 'Desactiva o reactiva todos los atajos del script.'
+    suspend_hotkeys: 'Desactiva o reactiva todos los atajos del script.',
+    no_action: 'Reserva la combinación sin ejecutar ninguna acción.'
   })[action] || '';
 }
 
@@ -303,6 +384,10 @@ function validateProfile(profile) {
     if (!/[a-z0-9]/i.test(button.hotkey)) return `El atajo de la acción ${index + 1} está incompleto. Ejemplos: +b, ^1 o F2.`;
     if (['text', 'image_text'].includes(button.action) && !button.variants?.length) return `La acción ${index + 1} necesita al menos un mensaje.`;
     if (button.action === 'image_text' && !button.imagePath?.trim()) return `La acción ${index + 1} necesita la ruta de una imagen.`;
+    if (button.action === 'greeting_time') {
+      const greeting = ensureGreeting(button);
+      if (!greeting.morning.length || !greeting.afternoon.length || !greeting.night.length) return `La acción ${index + 1} necesita saludos para mañana, tarde y noche.`;
+    }
   }
   const hotkeys = profile.buttons.map(button => button.hotkey.trim().toLowerCase());
   if (new Set(hotkeys).size !== hotkeys.length) return 'Hay atajos repetidos. Cada acción debe usar uno diferente.';
@@ -327,6 +412,7 @@ $('importBtn').onclick = async () => {
     imported.id = newId();
     imported.version = Number(imported.version) || 1;
     imported.buttons = (imported.buttons || []).map(button => ({ ...button, id: newId() }));
+    ensureProfileShape(imported);
     state.profiles.push(imported);
     selectProfile(imported.id);
     setDirty(true);
@@ -366,6 +452,16 @@ mouseCapturePad.addEventListener('wheel', event => {
 mouseCapturePad.addEventListener('pointerenter', () => mouseCapturePad.classList.add('active'));
 mouseCapturePad.addEventListener('pointerleave', () => mouseCapturePad.classList.remove('active'));
 $('themeSelect').onchange = event => applyTheme(event.target.value);
+$('toggleProfileSettings').onclick = () => $('profileSettingsPanel').classList.toggle('hidden');
+$('settingSendMode').onchange = event => updateProfileSetting('sendMode', event.target.value);
+$('settingAutoSend').onchange = event => updateProfileSetting('autoSend', event.target.checked);
+Object.entries(SETTINGS_FIELDS).forEach(([id, key]) => {
+  $(id).addEventListener('input', event => updateProfileSetting(key, Math.max(0, Math.min(60000, Number.parseInt(event.target.value, 10) || 0))));
+});
+$('resetProfileSettings').onclick = () => {
+  const profile = currentProfile(); if (!profile) return;
+  profile.settings = { ...DEFAULT_PROFILE_SETTINGS }; populateProfileSettings(profile); setDirty(true); showToast('Configuración restaurada.');
+};
 $('profileName').addEventListener('input', () => { const profile = currentProfile(); if (!profile) return; profile.name = $('profileName').value; renderProfiles(); updateShell(); setDirty(true); });
 $('saveBtn').onclick = () => save(true);
 $('exportBtn').onclick = async () => {
@@ -424,5 +520,4 @@ $('confirmDeleteBtn').onclick = async () => {
   if (selectedProfileId) selectProfile(selectedProfileId); else { $('editor').classList.add('hidden'); $('emptyState').classList.remove('hidden'); updateShell(); }
   showToast('Perfil eliminado.');
 };
-window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
 load();

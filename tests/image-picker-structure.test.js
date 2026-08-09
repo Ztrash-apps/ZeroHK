@@ -23,4 +23,8 @@ test('los desplegables usan el selector visual personalizable', () => {
   assert.match(css, /option:checked/);
   assert.match(css, /position-area:\s*bottom span-right/);
   assert.match(css, /position-try-fallbacks:\s*none/);
+  assert.match(css, /max-height:\s*min\(420px/);
+  const renderer = fs.readFileSync('renderer.js', 'utf8');
+  assert.match(renderer, /reserveDropdownSpace/);
+  assert.match(renderer, /workspace\.scrollTop \+= desiredSpace - availableSpace/);
 });

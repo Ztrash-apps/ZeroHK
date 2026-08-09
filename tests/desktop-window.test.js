@@ -15,3 +15,9 @@ test('ZeroHK se configura como aplicación de escritorio sin superficies web', (
   assert.match(source, /devtools-opened.*closeDevTools/);
   assert.match(source, /mainWindow\.maximize\(\)/);
 });
+
+test('la X de Windows no queda bloqueada por un diálogo web invisible', () => {
+  const renderer = fs.readFileSync('renderer.js', 'utf8');
+  assert.doesNotMatch(renderer, /beforeunload/);
+  assert.doesNotMatch(renderer, /returnValue\s*=\s*['"]{2}/);
+});

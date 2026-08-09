@@ -11,6 +11,9 @@
   <link rel="stylesheet" href="styles-keyboard-controls.css">
   <link rel="stylesheet" href="styles-selects.css">
   <link rel="stylesheet" href="styles-update.css">
+  <link rel="stylesheet" href="styles-settings.css">
+  <link rel="stylesheet" href="styles-variables.css">
+  <link rel="stylesheet" href="styles-dynamic-actions.css">
 </head>
 <body>
   <div class="app-shell">
@@ -53,8 +56,25 @@
         <div class="profile-header panel">
           <div class="field grow"><label for="profileName">Nombre del perfil</label><input id="profileName" placeholder="Ej: Bonos y promociones" maxlength="80"></div>
           <div class="profile-metrics"><div><strong id="buttonCount">0</strong><span>acciones</span></div><div><strong id="shortcutCount">0</strong><span>atajos</span></div></div>
+          <button id="toggleProfileSettings" class="button">⚙ Configuración</button>
           <button id="deleteProfileBtn" class="icon-button danger" title="Eliminar perfil" aria-label="Eliminar perfil">Eliminar</button>
         </div>
+
+        <section id="profileSettingsPanel" class="profile-settings-panel panel hidden">
+          <div class="settings-panel-heading"><div><span class="eyebrow">COMPORTAMIENTO DEL PERFIL</span><h2>Envío, portapapeles y esperas</h2><p>Estos valores se aplican solamente a los botones de este perfil.</p></div><button id="resetProfileSettings" class="button">Restaurar valores</button></div>
+          <div class="settings-layout">
+            <label class="settings-card"><span>Modo de texto</span><select id="settingSendMode"><option value="clipboard">Pegar de forma segura · Ctrl+V</option><option value="write">Escribir directamente · SendText</option></select><small>El pegado seguro conserva y restaura el portapapeles.</small></label>
+            <label class="settings-card toggle-card"><div><span>Enviar automáticamente</span><small>Presiona Enter después de terminar el texto o la imagen.</small></div><input id="settingAutoSend" type="checkbox"><span class="toggle-track"></span></label>
+            <label class="settings-card"><span>Espera antes de pegar</span><div class="number-unit"><input id="settingBeforePasteDelay" type="number" min="0" max="60000" step="10"><b>ms</b></div></label>
+            <label class="settings-card"><span>Espera mínima de texto</span><div class="number-unit"><input id="settingTextMinDelay" type="number" min="0" max="60000" step="10"><b>ms</b></div></label>
+            <label class="settings-card"><span>Espera máxima de texto</span><div class="number-unit"><input id="settingTextMaxDelay" type="number" min="0" max="60000" step="10"><b>ms</b></div></label>
+            <label class="settings-card"><span>Preparación del portapapeles de imagen</span><div class="number-unit"><input id="settingImageClipboardDelay" type="number" min="0" max="60000" step="50"><b>ms</b></div></label>
+            <label class="settings-card featured"><span>Espera para que cargue la imagen</span><div class="number-unit"><input id="settingImageLoadDelay" type="number" min="0" max="60000" step="100"><b>ms</b></div><small>Aumentalo si la imagen se envía antes de pegar el texto.</small></label>
+            <label class="settings-card"><span>Espera antes del texto de imagen</span><div class="number-unit"><input id="settingImageTextDelay" type="number" min="0" max="60000" step="50"><b>ms</b></div></label>
+            <label class="settings-card"><span>Espera para restaurar portapapeles</span><div class="number-unit"><input id="settingRestoreDelay" type="number" min="0" max="60000" step="50"><b>ms</b></div></label>
+          </div>
+          <div class="template-help"><strong>Variables rápidas</strong><div class="template-reference"><code>{clip}</code><span>Texto copiado</span></div><div class="template-reference"><code>{hora}</code><span>Hora actual · HH:00</span></div><div class="template-reference"><code>{antes}</code><span>Hora anterior · HH:00</span></div><div class="template-reference"><code>{hm}</code><span>Hora y minuto</span></div><div class="template-reference"><code>{hma}</code><span>Hora y minuto anterior</span></div><div class="template-reference"><code>{nl}</code><span>Salto de línea</span></div></div>
+        </section>
 
         <div id="runtimeBar" class="runtime-bar panel" data-state="stopped">
           <div class="runtime-status"><span class="runtime-dot"></span><div><strong id="runtimeTitle">AHK detenido</strong><small id="runtimeDetail">Generá e iniciá este perfil cuando esté listo.</small></div></div>

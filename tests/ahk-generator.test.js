@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { buildProfileAhk, normalizeFileName, profileOutputPath, parseProfileAhk } = require('../ahk-generator');
+const { buildProfileAhk, normalizeFileName, profileOutputPath, parseProfileAhk, normalizeSettings } = require('../ahk-generator');
 
 test('genera una llamada RunWait válida para AutoHotkey v2', () => {
   const result = buildProfileAhk({
@@ -27,7 +27,7 @@ test('normaliza nombres de archivo peligrosos o inválidos', () => {
 
 test('un perfil ZeroHK conserva sus datos al generar e importar', () => {
   const profile = { id: 'original', name: 'Ventas', version: 4, buttons: [{ id: 'one', label: 'Saludo', hotkey: '^1', action: 'text', variants: ['Hola'], imagePath: '' }] };
-  assert.deepEqual(parseProfileAhk(buildProfileAhk(profile)), profile);
+  assert.deepEqual(parseProfileAhk(buildProfileAhk(profile)), { ...profile, settings: normalizeSettings() });
 });
 
 test('importa archivos antiguos generados sin metadatos', () => {
@@ -50,4 +50,37 @@ test('genera acciones nativas de control AutoHotkey', () => {
     assert.match(source, new RegExp(instruction.replace(/[()]/g, '\\$&')));
     assert.doesNotMatch(source.split('sendRandom(variants)')[0], /variants :=/);
   }
+});
+
+test('imagen y texto esperan la carga y no envían por defecto', () => {
+  const source = buildProfileAhk({ settings: { imageLoadDelay: 2400 }, buttons: [{ hotkey: '+s', action: 'image_text', imagePath: 'C:\\foto.png', variants: ['Hola'] }] });
+  assert.match(source, /global ZH_AUTO_SEND := false/);
+  assert.match(source, /global ZH_IMAGE_LOAD_DELAY := 2400/);
+  assert.match(source, /Send\("\^v"\)\n    Sleep\(ZH_IMAGE_LOAD_DELAY\)/);
+  assert.match(source, /if ZH_AUTO_SEND \{/);
+});
+
+test('puede activar envío automático y plantillas de portapapeles', () => {
+  const source = buildProfileAhk({ settings: { autoSend: true, sendMode: 'clipboard' }, buttons: [{ hotkey: '^1', action: 'text', variants: ['Usuario: {portapapeles} · {hora}'] }] });
+  assert.match(source, /global ZH_AUTO_SEND := true/);
+  assert.match(source, /StrReplace\(String\(text\), "\{portapapeles\}"/);
+  assert.match(source, /StrReplace\(result, "\{clip\}"/);
+  assert.match(source, /StrReplace\(result, "\{hora\}"/);
+  assert.match(source, /DateAdd\(A_Now, -1, "Hours"\)/);
+  assert.match(source, /StrReplace\(result, "\{hora anterior\}"/);
+  assert.match(source, /StrReplace\(result, "\{antes\}"/);
+  assert.match(source, /StrReplace\(result, "\{hm\}"/);
+  assert.match(source, /StrReplace\(result, "\{hma\}"/);
+  assert.match(source, /StrReplace\(result, "\{nl\}", "`n"\)/);
+  assert.match(source, /"\{hora\}", FormatTime\(, "HH:00"\)/);
+  assert.match(source, /"\{antes\}", FormatTime\(previousHour, "HH:00"\)/);
+});
+
+test('genera saludo por horario y atajo reservado', () => {
+  const source = buildProfileAhk({ buttons: [
+    { hotkey: 'NumpadMult', action: 'greeting_time', greeting: { morning: ['Día'], afternoon: ['Tarde'], night: ['Noche'], emojis: ['🙂'], emojiProbability: 55 } },
+    { hotkey: '+Backspace', action: 'no_action' }
+  ] });
+  assert.match(source, /sendGreetingByTime\(morning, afternoon, night, emojis, 55\)/);
+  assert.match(source, /Atajo reservado sin acción/);
 });
