@@ -25,10 +25,12 @@ function newId() { return crypto.randomUUID(); }
 function currentProfile() { return state.profiles.find(profile => profile.id === selectedProfileId); }
 function ensureProfileShape(profile) {
   profile.buttons = Array.isArray(profile.buttons) ? profile.buttons : [];
+  if (!Object.hasOwn(profile, 'syncGroupId')) profile.syncGroupId = profile.buttons.find(button => button.syncGroupId)?.syncGroupId || null;
   const legacyAutoSend = profile.settings?.autoSend === true;
   profile.buttons.forEach(button => {
     if (!button.id) button.id = newId();
-    if (!Object.hasOwn(button, 'syncGroupId')) button.syncGroupId = null;
+    delete button.syncGroupId;
+    delete button.syncEnabled;
     if (typeof button.autoSend !== 'boolean') button.autoSend = legacyAutoSend;
     if (!['enter', 'ctrl_enter'].includes(button.autoSendMode)) button.autoSendMode = 'enter';
   });
@@ -66,6 +68,21 @@ function setupTemplateEditor(card) {
   });
   refresh();
 }
+
+function showVariableTooltip(button) {
+  const tooltip = $('variableTooltip');
+  $('variableTooltipToken').textContent = button.dataset.insertVariable;
+  $('variableTooltipTitle').textContent = button.dataset.tooltipTitle;
+  $('variableTooltipText').textContent = button.dataset.tooltip;
+  $('variableTooltipExample').textContent = button.dataset.tooltipExample || '';
+  tooltip.dataset.token = button.dataset.token;
+  tooltip.classList.add('visible'); tooltip.setAttribute('aria-hidden', 'false');
+  const anchor = button.getBoundingClientRect();
+  const tooltipWidth = 270; const margin = 12;
+  const left = Math.min(window.innerWidth - tooltipWidth - margin, Math.max(margin, anchor.right - tooltipWidth));
+  tooltip.style.left = `${left}px`; tooltip.style.top = `${Math.max(margin, anchor.top - tooltip.offsetHeight - 10)}px`;
+}
+function hideVariableTooltip() { const tooltip = $('variableTooltip'); tooltip.classList.remove('visible'); tooltip.setAttribute('aria-hidden', 'true'); }
 
 function selectedText(textarea) {
   return textarea.value.slice(textarea.selectionStart, textarea.selectionEnd);
@@ -168,18 +185,22 @@ function renderSyncStatus(next) {
   $('syncSidebarDetail').textContent = next?.detail || (linked ? 'Sincronizado con Supabase' : 'Guardado local · Todo queda en tu PC');
   $('syncDevicesBtn').classList.toggle('sync-linked', linked);
   $('syncStatusTitle').textContent = linked ? `${syncGroups.length} grupo${syncGroups.length === 1 ? '' : 's'} disponible${syncGroups.length === 1 ? '' : 's'}` : 'Guardado local activo';
-  $('syncStatusDetail').textContent = linked ? 'Cada barra se sube solamente al grupo que elijas.' : 'Todas las barras nuevas quedan solo en esta PC.';
+  $('syncStatusDetail').textContent = linked ? 'Cada perfil completo se guarda en el grupo que elijas.' : 'Todos los perfiles nuevos quedan solo en esta PC.';
   $('syncConnectionDetail').textContent = next?.status === 'error'
     ? `Error de conexión: ${next.detail}`
     : linked ? `Supabase conectado · Dispositivo ${next.deviceName || 'actual'}` : 'Supabase configurado · Esta PC todavía no está vinculada.';
   renderSyncGroups();
-  if (previousGroups !== JSON.stringify(syncGroups) && currentProfile()) { renderProfiles(); renderButtons(); renderPreview(); }
+  if (previousGroups !== JSON.stringify(syncGroups) && currentProfile()) { populateProfileSyncGroup(currentProfile()); renderProfiles(); renderPreview(); }
 }
 
 function groupName(groupId) { return syncGroups.find(group => group.id === groupId)?.name || 'Grupo no disponible'; }
 function syncGroupOptions(selected) {
   const unavailable = selected && !syncGroups.some(group => group.id === selected) ? `<option value="${escapeHtml(selected)}" selected disabled>Grupo no disponible</option>` : '';
   return `<option value="" ${!selected ? 'selected' : ''}>Solo en esta PC</option>${unavailable}${syncGroups.map(group => `<option value="${escapeHtml(group.id)}" ${selected === group.id ? 'selected' : ''}>${escapeHtml(group.name)} · ${group.members?.length || 1} PC</option>`).join('')}`;
+}
+function populateProfileSyncGroup(profile) {
+  $('profileSyncGroup').innerHTML = syncGroupOptions(profile?.syncGroupId);
+  $('profileSyncGroup').value = profile?.syncGroupId || '';
 }
 function renderSyncGroups() {
   if (!$('syncGroupsList')) return;
@@ -271,8 +292,8 @@ function renderProfiles() {
   state.profiles.forEach(profile => {
     const button = document.createElement('button');
     button.className = `profile-item${profile.id === selectedProfileId ? ' active' : ''}`;
-    const sharedCount = profile.buttons.filter(item => item.syncGroupId).length;
-    button.innerHTML = `<i class="profile-sync-dot ${sharedCount ? '' : 'local'}" title="${sharedCount ? `${sharedCount} barras compartidas` : 'Solo local'}"></i><span class="profile-name-scroll"><span>${escapeHtml(profile.name || 'Sin nombre')}</span></span>`;
+    const shared = Boolean(profile.syncGroupId);
+    button.innerHTML = `<i class="profile-sync-dot ${shared ? '' : 'local'}" title="${shared ? `Grupo: ${groupName(profile.syncGroupId)}` : 'Solo local'}"></i><span class="profile-name-scroll"><span>${escapeHtml(profile.name || 'Sin nombre')}</span></span>`;
     button.onclick = () => selectProfile(profile.id);
     $('profilesList').appendChild(button);
     requestAnimationFrame(() => {
@@ -295,6 +316,7 @@ function selectProfile(profileId) {
   $('emptyState').classList.add('hidden');
   $('editor').classList.remove('hidden');
   $('profileName').value = profile.name || '';
+  populateProfileSyncGroup(profile);
   renderProfileSyncState(profile);
   populateProfileSettings(profile);
   buttonSearchQuery = '';
@@ -307,7 +329,7 @@ function selectProfile(profileId) {
 }
 
 function createProfile() {
-  const profile = { id: newId(), name: `Perfil ${state.profiles.length + 1}`, version: 1, settings: { ...DEFAULT_PROFILE_SETTINGS }, buttons: [] };
+  const profile = { id: newId(), name: `Perfil ${state.profiles.length + 1}`, version: 1, syncGroupId: null, settings: { ...DEFAULT_PROFILE_SETTINGS }, buttons: [] };
   state.profiles.push(profile);
   selectProfile(profile.id);
   setDirty(true);
@@ -332,15 +354,15 @@ function updateProfileSetting(key, value) {
 }
 
 function renderProfileSyncState(profile) {
-  const shared = (profile?.buttons || []).filter(button => button.syncGroupId).length;
-  $('profileSyncLabel').textContent = shared ? `${shared} compartida${shared === 1 ? '' : 's'}` : 'Perfil local';
-  $('profileSyncHint').textContent = shared ? 'Cada barra indica su grupo.' : 'Elegí un grupo dentro de una barra.';
+  const shared = Boolean(profile?.syncGroupId);
+  $('profileSyncControl').classList.toggle('shared', shared);
+  $('profileSyncGroup').setAttribute('aria-label', shared ? `Perfil sincronizado con ${groupName(profile.syncGroupId)}` : 'Perfil guardado solo en esta PC');
 }
 
 function commitNewAction(hotkey) {
   const profile = currentProfile();
   if (!profile) return;
-  profile.buttons.unshift({ id: newId(), label: 'Nueva acción', hotkey, action: 'text', syncGroupId: null, autoSend: false, autoSendMode: 'enter', variants: ['Mensaje de ejemplo'], imagePath: 'C:\\RUTA\\BONO.jpg' });
+  profile.buttons.unshift({ id: newId(), label: 'Nueva acción', hotkey, action: 'text', autoSend: false, autoSendMode: 'enter', variants: ['Mensaje de ejemplo'], imagePath: 'C:\\RUTA\\BONO.jpg' });
   buttonSearchQuery = '';
   $('buttonSearchInput').value = '';
   renderButtons();
@@ -435,11 +457,11 @@ function renderButtons() {
     card.className = 'action-card';
     card.dataset.buttonId = button.id;
     card.innerHTML = `
-      <div class="action-card-header"><div class="action-index"><span>${index + 1}</span> Acción</div><div class="action-header-tools"><label class="sync-destination"><span>Guardar en</span><select data-sync-group>${syncGroupOptions(button.syncGroupId)}</select></label><button class="button danger remove-action">Eliminar</button></div></div>
+      <div class="action-card-header"><div class="action-index"><span>${index + 1}</span> Acción</div><button class="button danger remove-action">Eliminar</button></div>
       <div class="form-grid"><div><label>Nombre visible</label><input data-field="label" value="${escapeHtml(button.label || '')}" placeholder="Ej: Extra activo"></div><div><label>Atajo AHK</label><div class="hotkey-input-row"><input data-field="hotkey" value="${escapeHtml(button.hotkey || '')}" readonly><button type="button" class="button capture-hotkey">⌨ Cambiar</button></div><small class="field-hint">Capturado y convertido automáticamente para AHK.</small></div></div>
       <div class="form-grid equal"><div><label>Qué debe hacer</label><select data-field="action"><optgroup label="Contenido"><option value="text" ${button.action === 'text' ? 'selected' : ''}>Enviar texto aleatorio</option><option value="image_text" ${button.action === 'image_text' ? 'selected' : ''}>Pegar imagen + texto</option><option value="greeting_time" ${button.action === 'greeting_time' ? 'selected' : ''}>Saludo según horario + emoji</option></optgroup><optgroup label="Control de AutoHotkey"><option value="reload_script" ${button.action === 'reload_script' ? 'selected' : ''}>Recargar este script · Reload</option><option value="exit_script" ${button.action === 'exit_script' ? 'selected' : ''}>Cerrar este script · ExitApp</option><option value="pause_script" ${button.action === 'pause_script' ? 'selected' : ''}>Pausar o reanudar · Pause</option><option value="suspend_hotkeys" ${button.action === 'suspend_hotkeys' ? 'selected' : ''}>Suspender o activar atajos · Suspend</option><option value="no_action" ${button.action === 'no_action' ? 'selected' : ''}>Reservar atajo · Sin acción</option></optgroup></select><small class="field-hint action-hint">${escapeHtml(actionDescription(button.action))}</small></div><div class="image-field ${button.action === 'image_text' ? '' : 'hidden'}"><label>Imagen que se enviará</label><div class="image-picker-row"><input data-field="imagePath" value="${escapeHtml(button.imagePath || '')}" placeholder="Ninguna imagen seleccionada" readonly><button type="button" class="button choose-image">▧ Elegir imagen</button></div></div></div>
       <div class="action-autosend ${['text', 'image_text', 'greeting_time'].includes(button.action) ? '' : 'hidden'}"><label class="toggle-card"><div><span>Enviar automáticamente esta barra</span><small>Envía después de completar solamente esta acción.</small></div><input data-field="autoSend" type="checkbox" ${button.autoSend === true ? 'checked' : ''}><span class="toggle-track"></span></label><label class="autosend-key ${button.autoSend === true ? '' : 'hidden'}"><span>Combinación para enviar</span><select data-field="autoSendMode"><option value="enter" ${button.autoSendMode !== 'ctrl_enter' ? 'selected' : ''}>Enter</option><option value="ctrl_enter" ${button.autoSendMode === 'ctrl_enter' ? 'selected' : ''}>Ctrl + Enter</option></select></label></div>
-      <div class="variants-field ${['text', 'image_text'].includes(button.action) ? '' : 'hidden'}"><div class="message-label-row"><label>Mensajes posibles · cada línea es una opción aleatoria</label><div class="message-tools"><button type="button" class="expand-text-button" title="Abrir editor ampliado">⛶ Editar en grande</button><div class="quick-variables" aria-label="Insertar variable"><button type="button" data-token="clip" data-insert-variable="{clip}" title="Insertar texto copiado">{clip}</button><button type="button" data-token="hora" data-insert-variable="{hora}" title="Hora actual redondeada">{hora}</button><button type="button" data-token="antes" data-insert-variable="{antes}" title="Hora anterior redondeada">{antes}</button><button type="button" data-token="hm" data-insert-variable="{hm}" title="Hora y minuto actuales">{hm}</button><button type="button" data-token="hma" data-insert-variable="{hma}" title="Hora y minuto de una hora antes">{hma}</button><button type="button" data-token="nl" data-insert-variable="{nl}" title="Insertar un salto de línea en el mensaje">{nl}</button></div></div></div><div class="template-editor"><pre class="template-highlight" aria-hidden="true"></pre><textarea data-field="variants" placeholder="Escribí al menos un mensaje" spellcheck="false">${escapeHtml((button.variants || []).join('\n'))}</textarea></div><small class="field-hint">Usá {nl} si querés un salto dentro del mismo mensaje. Seleccioná texto y pulsá Ctrl+F2 para cambiar todas sus coincidencias.</small></div>
+      <div class="variants-field ${['text', 'image_text'].includes(button.action) ? '' : 'hidden'}"><div class="message-label-row"><label>Mensajes posibles · cada línea es una opción aleatoria</label><div class="message-tools"><button type="button" class="expand-text-button" title="Abrir editor ampliado">⛶ Editar en grande</button><div class="quick-variables" aria-label="Insertar variable"><button type="button" data-token="clip" data-insert-variable="{clip}" data-tooltip-title="Portapapeles" data-tooltip="Inserta el texto que tengas copiado." data-tooltip-example="Ejemplo · Juan" aria-label="Insertar contenido del portapapeles">{clip}</button><button type="button" data-token="hora" data-insert-variable="{hora}" data-tooltip-title="Hora actual" data-tooltip="Inserta la hora actual redondeada." data-tooltip-example="Ejemplo · 21:00" aria-label="Insertar hora actual redondeada">{hora}</button><button type="button" data-token="antes" data-insert-variable="{antes}" data-tooltip-title="Hora anterior" data-tooltip="Inserta una hora antes, redondeada." data-tooltip-example="Ejemplo · 20:00" aria-label="Insertar hora anterior redondeada">{antes}</button><button type="button" data-token="hm" data-insert-variable="{hm}" data-tooltip-title="Hora y minuto" data-tooltip="Inserta la hora y los minutos actuales." data-tooltip-example="Ejemplo · 21:37" aria-label="Insertar hora y minuto actuales">{hm}</button><button type="button" data-token="hma" data-insert-variable="{hma}" data-tooltip-title="Hora y minuto anteriores" data-tooltip="Inserta la hora exacta de una hora antes." data-tooltip-example="Ejemplo · 20:37" aria-label="Insertar hora y minuto anteriores">{hma}</button><button type="button" data-token="nl" data-insert-variable="{nl}" data-tooltip-title="Salto de línea" data-tooltip="Baja a otra línea sin crear una variante aleatoria." data-tooltip-example="Útil para mensajes de varias líneas" aria-label="Insertar salto de línea">{nl}</button></div></div></div><div class="template-editor"><pre class="template-highlight" aria-hidden="true"></pre><textarea data-field="variants" placeholder="Escribí al menos un mensaje" spellcheck="false">${escapeHtml((button.variants || []).join('\n'))}</textarea></div><small class="field-hint">Usá {nl} si querés un salto dentro del mismo mensaje. Seleccioná texto y pulsá Ctrl+F2 para cambiar todas sus coincidencias.</small></div>
       <div class="greeting-fields ${button.action === 'greeting_time' ? '' : 'hidden'}">
         <div class="greeting-grid"><div><label>Buenos días · uno por línea</label><textarea data-greeting="morning">${escapeHtml(greeting.morning.join('\n'))}</textarea></div><div><label>Buenas tardes · uno por línea</label><textarea data-greeting="afternoon">${escapeHtml(greeting.afternoon.join('\n'))}</textarea></div><div><label>Buenas noches · uno por línea</label><textarea data-greeting="night">${escapeHtml(greeting.night.join('\n'))}</textarea></div></div>
         <div class="greeting-options"><div><label>Emojis · separados por espacios</label><input data-greeting="emojis" value="${escapeHtml(greeting.emojis.join(' '))}"></div><div><label>Probabilidad de emoji</label><div class="number-unit"><input data-greeting="emojiProbability" type="number" min="0" max="100" value="${greeting.emojiProbability}"><b>%</b></div></div></div>
@@ -464,7 +486,6 @@ function renderButtons() {
       });
     });
     card.querySelector('select[data-field="action"]').addEventListener('pointerdown', event => reserveDropdownSpace(event.currentTarget), { capture: true });
-    card.querySelector('[data-sync-group]').addEventListener('change', event => { button.syncGroupId = event.target.value || null; renderProfileSyncState(profile); renderProfiles(); renderPreview(); setDirty(true); });
     card.querySelectorAll('[data-greeting]').forEach(input => input.addEventListener('input', () => {
       const field = input.dataset.greeting;
       if (field === 'emojiProbability') greeting[field] = Math.max(0, Math.min(100, Number.parseInt(input.value, 10) || 0));
@@ -479,6 +500,13 @@ function renderButtons() {
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
       textarea.focus();
     }));
+    card.querySelectorAll('[data-insert-variable]').forEach(variableButton => {
+      variableButton.addEventListener('mouseenter', () => showVariableTooltip(variableButton));
+      variableButton.addEventListener('mouseleave', hideVariableTooltip);
+      variableButton.addEventListener('focus', () => showVariableTooltip(variableButton));
+      variableButton.addEventListener('blur', hideVariableTooltip);
+      variableButton.addEventListener('mousedown', hideVariableTooltip);
+    });
     card.querySelector('.expand-text-button').onclick = () => openExpandedTextEditor(card.querySelector('[data-field="variants"]'));
     card.querySelector('.capture-hotkey').onclick = () => openHotkeyPicker(hotkey => { button.hotkey = hotkey; renderButtons(); renderPreview(); updateShell(); setDirty(true); }, button.hotkey);
     card.querySelector('.choose-image').onclick = async () => {
@@ -519,10 +547,10 @@ function renderPreview() {
   }
   profile.buttons.forEach(button => {
     const element = document.createElement('button'); element.type = 'button'; element.className = 'preview-button';
-    const shared = Boolean(button.syncGroupId);
+    const shared = Boolean(profile.syncGroupId);
     element.classList.toggle('preview-local', !shared);
     element.innerHTML = `<i class="preview-sync-indicator" aria-hidden="true"></i><strong class="preview-label"><span>${escapeHtml(button.label || 'Acción')}</span></strong><small>${escapeHtml(button.hotkey || 'sin atajo')}</small>`;
-    element.title = `${shared ? `Grupo: ${groupName(button.syncGroupId)}` : 'Solo local'} · Ir a ${button.label || 'esta acción'}`;
+    element.title = `${shared ? `Grupo: ${groupName(profile.syncGroupId)}` : 'Solo local'} · Ir a ${button.label || 'esta acción'}`;
     element.addEventListener('click', () => focusActionCard(button.id));
     $('preview').appendChild(element);
     requestAnimationFrame(() => {
@@ -712,6 +740,12 @@ $('resetProfileSettings').onclick = () => {
   profile.settings = { ...DEFAULT_PROFILE_SETTINGS }; populateProfileSettings(profile); setDirty(true); showToast('Configuración restaurada.');
 };
 $('profileName').addEventListener('input', () => { const profile = currentProfile(); if (!profile) return; profile.name = $('profileName').value; renderProfiles(); updateShell(); setDirty(true); });
+$('profileSyncGroup').addEventListener('change', async event => {
+  const profile = currentProfile(); if (!profile) return;
+  profile.syncGroupId = event.target.value || null;
+  renderProfileSyncState(profile); renderProfiles(); renderPreview(); setDirty(true);
+  if (await save(false)) showToast(profile.syncGroupId ? `Perfil guardado en ${groupName(profile.syncGroupId)}.` : 'Perfil guardado solamente en esta PC.');
+});
 $('saveBtn').onclick = () => save(true);
 $('exportBtn').onclick = async () => {
   const profile = currentProfile(); if (!profile) return;

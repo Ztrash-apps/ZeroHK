@@ -19,6 +19,10 @@ test('cada perfil expone configuración de envío y tiempos de imagen', () => {
   assert.match(html, /\{hma\}/);
   assert.match(html, /\{nl\}/);
   assert.match(renderer, /data-insert-variable="\{clip\}"/);
+  assert.match(renderer, /data-tooltip-title="Portapapeles"/);
+  assert.match(renderer, /data-tooltip-example="Ejemplo · 21:00"/);
+  assert.match(renderer, /showVariableTooltip/);
+  assert.match(html, /id="variableTooltip"/);
   assert.match(renderer, /setRangeText/);
   assert.match(renderer, /class="template-highlight"/);
   assert.match(renderer, /function highlightedTemplate/);

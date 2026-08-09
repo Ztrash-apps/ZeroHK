@@ -60,7 +60,7 @@
       <section id="editor" class="editor hidden">
         <div class="profile-header panel">
           <div class="field grow"><label for="profileName">Nombre del perfil</label><input id="profileName" placeholder="Ej: Bonos y promociones" maxlength="80"></div>
-          <div class="profile-sync-control"><div><strong id="profileSyncLabel">Perfil local</strong><small id="profileSyncHint">Elegí un grupo dentro de una barra.</small></div></div>
+          <div id="profileSyncControl" class="field profile-sync-control"><label for="profileSyncGroup">Guardar perfil en</label><select id="profileSyncGroup"><option value="">Solo en esta PC</option></select></div>
           <div class="profile-metrics"><div><strong id="buttonCount">0</strong><span>acciones</span></div><div><strong id="shortcutCount">0</strong><span>atajos</span></div></div>
           <button id="toggleProfileSettings" class="button">⚙ Configuración</button>
           <button id="deleteProfileBtn" class="icon-button danger" title="Eliminar perfil" aria-label="Eliminar perfil">Eliminar</button>
@@ -102,6 +102,7 @@
     </main>
   </div>
   <div id="toast" class="toast" role="status"></div>
+  <div id="variableTooltip" class="variable-tooltip" role="tooltip" aria-hidden="true"><div class="variable-tooltip-heading"><code id="variableTooltipToken">{clip}</code><strong id="variableTooltipTitle">Portapapeles</strong></div><p id="variableTooltipText"></p><small id="variableTooltipExample"></small></div>
   <div id="syncDialog" class="dialog-backdrop hidden">
     <div class="sync-dialog panel" role="dialog" aria-modal="true" aria-labelledby="syncDialogTitle">
       <div class="sync-dialog-heading"><div><span class="eyebrow">SINCRONIZACIÓN POR GRUPOS</span><h2 id="syncDialogTitle">Tus grupos de PCs</h2><p>Cada grupo es independiente. Una barra solamente se comparte con el grupo que elijas.</p></div><button id="closeSyncDialogBtn" class="icon-button" aria-label="Cerrar">✕</button></div>

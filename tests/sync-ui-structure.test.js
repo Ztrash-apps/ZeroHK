@@ -21,6 +21,11 @@ test('el actualizador permanece al fondo sobre el estado local', () => {
   assert.match(html, /Guardado local · Todo queda en tu PC/);
   assert.match(styles, /\.profiles-list\{flex:1;min-height:0\}/); assert.match(styles, /\.update-card\{flex:none/);
 });
+test('el estado de sincronización cabe dentro del botón lateral', () => {
+  const selectionStyles = fs.readFileSync('styles-sync-selection.css', 'utf8');
+  assert.match(syncService, /Sin grupos · Guardado local/);
+  assert.match(selectionStyles, /#syncSidebarDetail[^}]*text-overflow: ellipsis/s);
+});
 test('genera códigos aleatorios con una barra de expiración descendente', () => {
   assert.match(html, /id="generatePairCodeBtn"/); assert.match(html, /id="syncExpiryBar"/);
   assert.match(syncSql, /gen_random_bytes\(4\)/); assert.match(renderer, /SYNC_CODE_LIFETIME_MS = 5 \* 60 \* 1000/);

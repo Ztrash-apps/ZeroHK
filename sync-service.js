@@ -12,6 +12,7 @@ function readJson(file, fallback) { try { return JSON.parse(fs.readFileSync(file
 function barKey(groupId, profileId, buttonId) { return `${groupId}:${profileId}:${buttonId}`; }
 function profileMetadata(profile) { const { buttons, ...metadata } = profile; return { ...metadata, syncEnabled: undefined }; }
 function buttonDestination(button) { return typeof button?.syncGroupId === 'string' && button.syncGroupId ? button.syncGroupId : null; }
+function profileDestination(profile) { return typeof profile?.syncGroupId === 'string' && profile.syncGroupId ? profile.syncGroupId : null; }
 
 function mergeGroupRows(local, rows) {
   const profiles = new Map((local?.profiles || []).map(profile => [profile.id, { ...profile, buttons: [...(profile.buttons || [])] }]));
@@ -19,12 +20,15 @@ function mergeGroupRows(local, rows) {
     let profile = profiles.get(row.profile_id);
     if (!profile && row.deleted_at) continue;
     if (!profile) { profile = { ...row.profile_data, id: row.profile_id, buttons: [] }; profiles.set(row.profile_id, profile); }
-    const index = profile.buttons.findIndex(button => button.id === row.button_id && buttonDestination(button) === row.group_id);
+    const index = profile.buttons.findIndex(button => button.id === row.button_id);
     if (row.deleted_at) { if (index >= 0) profile.buttons.splice(index, 1); continue; }
-    const incoming = { ...row.button_data, id: row.button_id, syncGroupId: row.group_id, syncEnabled: true };
+    const incoming = { ...row.button_data, id: row.button_id };
+    delete incoming.syncGroupId; delete incoming.syncEnabled;
     if (index >= 0) profile.buttons[index] = incoming; else profile.buttons.push(incoming);
+    const localButtons = profile.buttons;
+    Object.assign(profile, row.profile_data, { id: row.profile_id, syncGroupId: row.group_id, buttons: localButtons });
   }
-  return { profiles: [...profiles.values()].filter(profile => (profile.buttons || []).length || (local?.profiles || []).some(item => item.id === profile.id)) };
+  return { profiles: [...profiles.values()].filter(profile => (profile.buttons || []).length || !profileDestination(profile)) };
 }
 
 // Compatibility helpers kept for existing profile-level tests and old local data.
@@ -54,7 +58,7 @@ class ZeroHKSyncService {
   async register() { const result = await this.client.rpc('zerohk_register_device', { p_device_id: this.device.id, p_name: this.device.name }); if (result.error) throw result.error; if (result.data && result.data !== this.device.id) this.device.id = result.data; }
   async refreshGroups() { const result = await this.client.rpc('zerohk_groups_for_device', { p_device_id: this.device.id }); if (result.error) throw result.error; this.device.groups = result.data || []; this.saveDevice(); return this.device.groups; }
   async initialize() {
-    try { this.emit('connecting', 'Conectando con Supabase…'); await this.ensureSession(); await this.register(); await this.refreshGroups(); if (this.device.groups.length) { await this.pullRemote(); this.subscribe(); this.emit('synced', `${this.device.groups.length} grupo${this.device.groups.length === 1 ? '' : 's'} sincronizado${this.device.groups.length === 1 ? '' : 's'}`); } else this.emit('local', 'Sin grupos · Todas las barras son locales'); }
+    try { this.emit('connecting', 'Conectando con Supabase…'); await this.ensureSession(); await this.register(); await this.refreshGroups(); if (this.device.groups.length) { await this.pullRemote(); this.subscribe(); this.emit('synced', `${this.device.groups.length} grupo${this.device.groups.length === 1 ? '' : 's'} sincronizado${this.device.groups.length === 1 ? '' : 's'}`); } else this.emit('local', 'Sin grupos · Guardado local'); }
     catch (error) { this.emit('error', /zerohk_register_device|schema cache/i.test(error.message || '') ? 'Ejecutá zerohk-sync-groups.sql en Supabase' : (error.message || 'No se pudo conectar')); }
   }
   async createCode({ groupId = null, name = 'Nuevo grupo' } = {}) {
@@ -67,7 +71,7 @@ class ZeroHKSyncService {
     if (!this.device.groups.some(group => group.id === groupId)) throw new Error('Esta PC ya no pertenece al grupo.');
     const result = await this.client.rpc('zerohk_leave_group', { p_device_id: this.device.id, p_group_id: groupId }); if (result.error) throw result.error;
     const local = this.readLocal();
-    for (const profile of local.profiles || []) for (const button of profile.buttons || []) if (buttonDestination(button) === groupId) button.syncGroupId = null;
+    for (const profile of local.profiles || []) if (profileDestination(profile) === groupId) profile.syncGroupId = null;
     this.writeLocal(local);
     this.device.knownBars = this.device.knownBars.filter(key => !key.startsWith(`${groupId}:`));
     for (const key of Object.keys(this.device.revisions)) if (key.startsWith(`${groupId}:`)) delete this.device.revisions[key];
@@ -84,7 +88,7 @@ class ZeroHKSyncService {
       if (force) this.rememberRows(await this.remoteRows());
       const validGroups = new Set(this.device.groups.map(group => group.id)); const intended = new Set();
       for (const profile of payload?.profiles || []) for (const button of profile.buttons || []) {
-        const groupId = buttonDestination(button); if (!groupId || !validGroups.has(groupId)) continue;
+        const groupId = profileDestination(profile); if (!groupId || !validGroups.has(groupId)) continue;
         const key = barKey(groupId, profile.id, button.id); intended.add(key);
         const result = await this.client.rpc('zerohk_put_group_bar', { p_device_id: this.device.id, p_group_id: groupId, p_profile_id: profile.id, p_button_id: button.id, p_profile_data: profileMetadata(profile), p_button_data: button, p_expected_revision: this.device.revisions[key] ?? null });
         if (result.error) throw Object.assign(new Error(result.error.message === 'CONFLICT' ? `Otra PC modificó “${button.label || 'esta barra'}”. Elegí qué versión conservar.` : result.error.message), { code: result.error.message === 'CONFLICT' ? 'SYNC_CONFLICT' : undefined });
@@ -99,7 +103,7 @@ class ZeroHKSyncService {
     } catch (error) { this.emit(error.code === 'SYNC_CONFLICT' ? 'conflict' : 'error', error.message); throw error; } finally { this.syncing = false; }
   }
   subscribe() { if (this.channel) return; this.channel = this.client.channel(`zerohk-groups:${this.device.id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'zerohk_group_bars' }, async payload => { if (payload.new?.updated_by === this.device.id) return; try { const next = await this.pullRemote(); this.emit('remote', 'Cambios recibidos de otro equipo', { state: next }); } catch (error) { this.emit('error', error.message); } }).subscribe(); }
-  getStatus() { return { status: this.device.groups.length ? 'synced' : 'local', linked: this.device.groups.length > 0, groups: this.device.groups, detail: this.device.groups.length ? `${this.device.groups.length} grupo${this.device.groups.length === 1 ? '' : 's'} conectado${this.device.groups.length === 1 ? '' : 's'}` : 'Sin grupos · Todo queda en esta PC', deviceName: this.device.name }; }
+  getStatus() { return { status: this.device.groups.length ? 'synced' : 'local', linked: this.device.groups.length > 0, groups: this.device.groups, detail: this.device.groups.length ? `${this.device.groups.length} grupo${this.device.groups.length === 1 ? '' : 's'} conectado${this.device.groups.length === 1 ? '' : 's'}` : 'Sin grupos · Guardado local', deviceName: this.device.name }; }
 }
 
-module.exports = { ZeroHKSyncService, SUPABASE_URL, barKey, buttonDestination, mergeGroupRows, isSharedProfile, isSharedButton, sharedProfileSnapshot, mergeRemoteProfile, preserveLocalProfileAfterRemoteDelete };
+module.exports = { ZeroHKSyncService, SUPABASE_URL, barKey, buttonDestination, profileDestination, mergeGroupRows, isSharedProfile, isSharedButton, sharedProfileSnapshot, mergeRemoteProfile, preserveLocalProfileAfterRemoteDelete };

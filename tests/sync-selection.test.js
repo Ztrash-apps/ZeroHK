@@ -2,47 +2,32 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { sharedProfileSnapshot, mergeRemoteProfile, preserveLocalProfileAfterRemoteDelete, mergeGroupRows, buttonDestination } = require('../sync-service');
+const { mergeGroupRows, profileDestination } = require('../sync-service');
 
-test('solo sube perfiles y barras marcados para compartir', () => {
-  const profile = { id: 'p1', syncEnabled: true, buttons: [
-    { id: 'shared', label: 'Compartida', syncEnabled: true },
-    { id: 'local', label: 'Privada', syncEnabled: false }
-  ] };
-  assert.deepEqual(sharedProfileSnapshot(profile).buttons.map(button => button.id), ['shared']);
-});
-
-test('los cambios remotos conservan las barras locales', () => {
-  const local = { id: 'p1', syncEnabled: true, buttons: [{ id: 'shared', label: 'Vieja' }, { id: 'local', label: 'Privada', syncEnabled: false }] };
-  const remote = { id: 'p1', buttons: [{ id: 'shared', label: 'Nueva' }, { id: 'other', label: 'Otra' }] };
-  const merged = mergeRemoteProfile(local, remote);
-  assert.deepEqual(merged.buttons.map(button => [button.id, button.label]), [['shared', 'Nueva'], ['local', 'Privada'], ['other', 'Otra']]);
-});
-
-test('al borrar el perfil remoto rescata sus barras locales', () => {
-  const profile = { id: 'p1', syncEnabled: true, buttons: [{ id: 'shared' }, { id: 'local', syncEnabled: false }] };
-  const preserved = preserveLocalProfileAfterRemoteDelete(profile);
-  assert.deepEqual(preserved.buttons.map(button => button.id), ['local']);
-  assert.equal(preserved.syncEnabled, false);
-});
-
-test('la interfaz muestra controles de sincronización por perfil y barra', () => {
+test('la interfaz muestra un único destino para el perfil completo', () => {
   const root = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const renderer = fs.readFileSync(path.join(root, 'renderer.js'), 'utf8');
-  assert.match(html, /id="profileSyncLabel"/);
-  assert.match(renderer, /data-sync-group/);
-  assert.match(renderer, /Solo local/);
+  assert.match(html, /id="profileSyncControl"/);
+  assert.match(html, /id="profileSyncGroup"/);
+  assert.doesNotMatch(renderer, /data-sync-group/);
+  assert.match(renderer, /profileSyncControl.*classList\.toggle\('shared'/);
+  const styles = fs.readFileSync(path.join(root, 'styles-sync-selection.css'), 'utf8');
+  assert.match(styles, /text-align-last:\s*center/);
+  assert.match(styles, /select::picker-icon[^}]*border-right:[^}]*border-bottom:/s);
+  assert.match(renderer, /profileSyncGroup.*addEventListener\('change', async/);
+  assert.match(renderer, /await save\(false\)/);
   assert.match(renderer, /preview-sync-indicator/);
 });
 
-test('cada barra tiene un único grupo o permanece local', () => {
-  assert.equal(buttonDestination({ syncGroupId: 'grupo-a' }), 'grupo-a');
-  assert.equal(buttonDestination({ syncGroupId: null }), null);
-  const local = { profiles: [{ id: 'p1', name: 'Perfil', buttons: [{ id: 'local', label: 'Privada', syncGroupId: null }] }] };
+test('el perfil completo tiene un único grupo y sus barras viajan juntas', () => {
+  assert.equal(profileDestination({ syncGroupId: 'grupo-a' }), 'grupo-a');
+  assert.equal(profileDestination({ syncGroupId: null }), null);
+  const local = { profiles: [{ id: 'p1', name: 'Perfil', syncGroupId: 'grupo-a', buttons: [{ id: 'local', label: 'Anterior' }] }] };
   const rows = [{ group_id: 'grupo-a', profile_id: 'p1', button_id: 'remota', profile_data: { name: 'Perfil' }, button_data: { label: 'Compartida' }, revision: 1, deleted_at: null }];
   const merged = mergeGroupRows(local, rows);
-  assert.deepEqual(merged.profiles[0].buttons.map(button => [button.id, button.syncGroupId]), [['local', null], ['remota', 'grupo-a']]);
+  assert.equal(merged.profiles[0].syncGroupId, 'grupo-a');
+  assert.deepEqual(merged.profiles[0].buttons.map(button => button.id), ['local', 'remota']);
 });
 
 test('la interfaz protege cambios locales ante actualizaciones remotas', () => {
@@ -74,5 +59,5 @@ test('desvincular conserva las barras localmente y requiere confirmación', () =
   assert.match(html, /id="leaveGroupDialog"/);
   assert.match(html, /id="confirmLeaveGroupBtn"/);
   assert.match(renderer, /data-leave-group/);
-  assert.match(service, /button\.syncGroupId = null/);
+  assert.match(service, /profile\.syncGroupId = null/);
 });

@@ -56,11 +56,11 @@ El modo de portapapeles espera a que Windows confirme el contenido y restaura lo
 
 ## Sincronización entre PCs
 
-ZeroHK puede sincronizar barras mediante grupos independientes de Supabase. Una PC puede pertenecer a varios grupos sin conectar indirectamente a sus integrantes: por ejemplo, `Principal + Caja 1`, `Principal + Caja 2` y otro grupo opcional con las tres PCs. Cada barra elige un único grupo desde **Guardar en** o permanece en **Solo en esta PC**. Para sumar varias PCs al mismo grupo, se genera un código nuevo desde la tarjeta de ese grupo para cada equipo.
+ZeroHK puede sincronizar perfiles completos mediante grupos independientes de Supabase. Una PC puede pertenecer a varios grupos sin conectar indirectamente a sus integrantes: por ejemplo, `Principal + Caja 1`, `Principal + Caja 2` y otro grupo opcional con las tres PCs. Cada perfil elige un único destino desde **Guardar archivo en** o permanece en **Solo en esta PC**. La selección queda guardada y todos los cambios de sus barras y ajustes se actualizan juntos. Para sumar varias PCs al mismo grupo, se genera un código nuevo desde la tarjeta de ese grupo para cada equipo.
 
 Cuando una barra compartida cambia, las demás PCs de su grupo reciben la versión nueva. Si existen cambios locales sin guardar o dos equipos intentan guardar versiones diferentes, ZeroHK detiene la sobrescritura y permite elegir entre la versión local y la versión de la nube.
 
-Cada grupo incluye **Desvincular esta PC**. Salir de un grupo no desconecta a sus otros miembros ni borra las barras del equipo: las barras asignadas a ese grupo pasan automáticamente a **Solo en esta PC**.
+Cada grupo incluye **Desvincular esta PC**. Salir de un grupo no desconecta a sus otros miembros ni borra los perfiles del equipo: los perfiles asignados a ese grupo pasan automáticamente a **Solo en esta PC**.
 
 La configuración del cliente usa una URL y una clave **publicable** de Supabase. Nunca se debe incluir una clave `service_role` en esta aplicación.
 
