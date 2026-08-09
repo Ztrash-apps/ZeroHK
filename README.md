@@ -73,10 +73,11 @@ Para preparar una instancia nueva de Supabase:
 2. Ejecutar [`supabase/zerohk-sync.sql`](supabase/zerohk-sync.sql) en el SQL Editor.
 3. Ejecutar [`supabase/zerohk-sync-update.sql`](supabase/zerohk-sync-update.sql) para habilitar la eliminación sincronizada.
 4. Ejecutar [`supabase/zerohk-sync-groups.sql`](supabase/zerohk-sync-groups.sql) para habilitar múltiples grupos y migrar el espacio anterior a **Grupo principal**.
-5. Configurar la URL base y la clave publicable en `sync-service.js`.
-6. Instalar la misma versión de ZeroHK en las PCs y vincularlas desde **Sincronizar PCs**.
+5. Ejecutar [`supabase/zerohk-sync-images.sql`](supabase/zerohk-sync-images.sql) para crear el bucket privado y sus políticas por grupo.
+6. Configurar la URL base y la clave publicable en `sync-service.js`.
+7. Instalar la misma versión de ZeroHK en las PCs y vincularlas desde **Sincronizar PCs**.
 
-Actualmente se sincroniza la configuración de los perfiles. Las imágenes locales continúan referenciadas por su ruta y deben existir en cada equipo.
+Las imágenes de perfiles compartidos se suben al bucket privado `zerohk-images`. Cada PC descarga automáticamente su propia copia dentro de los datos locales de ZeroHK; no es necesario que la ruta original exista en los demás equipos. Las imágenes de perfiles configurados como **Solo en esta PC** no se suben.
 
 ## Desarrollo
 

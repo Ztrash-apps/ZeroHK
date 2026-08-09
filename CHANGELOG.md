@@ -1,5 +1,15 @@
 # Historial de cambios
 
+## 0.2.10 - 2026-08-09
+
+### Imágenes sincronizadas
+
+- Sube las imágenes de perfiles compartidos a un bucket privado de Supabase Storage.
+- Descarga automáticamente una copia local en cada PC del grupo.
+- Utiliza una huella SHA-256 para subir nuevamente una imagen solamente cuando cambia.
+- Evita compartir las rutas originales del equipo y mantiene locales las imágenes de perfiles no sincronizados.
+- Incluye la migración `zerohk-sync-images.sql` con límite de 15 MB y políticas de acceso por grupo.
+
 ## 0.2.9 - 2026-08-09
 
 ### Vinculación y portapapeles

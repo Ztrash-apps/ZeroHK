@@ -26,6 +26,15 @@ function barKey(groupId, profileId, buttonId) { return `${groupId}:${profileId}:
 function profileMetadata(profile) { const { buttons, ...metadata } = profile; return { ...metadata, syncEnabled: undefined }; }
 function buttonDestination(button) { return typeof button?.syncGroupId === 'string' && button.syncGroupId ? button.syncGroupId : null; }
 function profileDestination(profile) { return typeof profile?.syncGroupId === 'string' && profile.syncGroupId ? profile.syncGroupId : null; }
+function safePathPart(value) { return String(value || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100) || 'item'; }
+const SYNC_IMAGE_EXTENSION = /^\.(png|jpe?g|jfif|gif|webp|bmp|dib|tiff?|svg|ico|avif|heic|heif)$/;
+function imageContentType(extension) { return ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.jfif': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.dib': 'image/bmp', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.avif': 'image/avif', '.heic': 'image/heic', '.heif': 'image/heif' })[extension] || 'application/octet-stream'; }
+function imageStorageObjectPath(groupId, profileId, buttonId, filePath, content) {
+  const extension = path.extname(filePath || '').toLowerCase();
+  const safeExtension = SYNC_IMAGE_EXTENSION.test(extension) ? extension : '.img';
+  const hash = crypto.createHash('sha256').update(content).digest('hex');
+  return `${safePathPart(groupId)}/${safePathPart(profileId)}/${safePathPart(buttonId)}/${hash}${safeExtension}`;
+}
 
 function mergeGroupRows(local, rows) {
   const profiles = new Map((local?.profiles || []).map(profile => [profile.id, { ...profile, buttons: [...(profile.buttons || [])] }]));
@@ -59,6 +68,7 @@ function preserveLocalProfileAfterRemoteDelete(profile) { if (!profile || profil
 class ZeroHKSyncService {
   constructor({ dataDir, readLocal, writeLocal, notify }) {
     this.authFile = path.join(dataDir, 'sync-auth.json'); this.deviceFile = path.join(dataDir, 'sync-device.json');
+    this.imagesDir = path.join(dataDir, 'synced-images');
     this.readLocal = readLocal; this.writeLocal = writeLocal; this.notify = notify; this.channel = null; this.syncing = false;
     this.device = readJson(this.deviceFile, { id: crypto.randomUUID(), name: os.hostname(), groups: [], revisions: {}, knownBars: [] });
     this.device.groups ||= []; this.device.revisions ||= {}; this.device.knownBars ||= []; atomicJson(this.deviceFile, this.device);
@@ -130,8 +140,47 @@ class ZeroHKSyncService {
     return { state: local, removed: legacyIds.size };
   }
   async remoteRows() { const ids = this.device.groups.map(group => group.id); if (!ids.length) return []; const result = await this.client.from('zerohk_group_bars').select('group_id,profile_id,button_id,profile_data,button_data,revision,updated_by,updated_at,deleted_at').in('group_id', ids); if (result.error) throw syncError(result.error, 'No se pudieron descargar las barras del grupo.'); return result.data || []; }
+  async cloudButton(groupId, profileId, button) {
+    const cloud = { ...button };
+    if (button.action !== 'image_text') return cloud;
+    const localPath = typeof button.imagePath === 'string' ? button.imagePath : '';
+    if (localPath && fs.existsSync(localPath)) {
+      const content = fs.readFileSync(localPath);
+      const objectPath = imageStorageObjectPath(groupId, profileId, button.id, localPath, content);
+      if (button.imageStoragePath !== objectPath) {
+        const extension = path.extname(objectPath).toLowerCase();
+        const upload = await this.client.storage.from('zerohk-images').upload(objectPath, content, { contentType: imageContentType(extension), upsert: false });
+        if (upload.error && !/already exists|duplicate/i.test(upload.error.message || '')) throw syncError(upload.error, 'No se pudo subir la imagen a Supabase.');
+        button.imageStoragePath = objectPath;
+      }
+      cloud.imageStoragePath = objectPath;
+      cloud.imageName = path.basename(localPath);
+    }
+    cloud.imagePath = '';
+    return cloud;
+  }
+  async hydrateRemoteImages(rows) {
+    for (const row of rows || []) {
+      const button = row.button_data;
+      if (row.deleted_at || button?.action !== 'image_text' || !button.imageStoragePath) continue;
+      const storedName = path.basename(button.imageStoragePath);
+      const extension = path.extname(storedName).toLowerCase();
+      const safeStoredName = /^[a-f0-9]{64}\.[a-z0-9]+$/i.test(storedName) ? storedName : `${safePathPart(storedName)}${SYNC_IMAGE_EXTENSION.test(extension) ? extension : '.img'}`;
+      const fileName = `${safePathPart(row.button_id)}-${safeStoredName}`;
+      const destination = path.join(this.imagesDir, safePathPart(row.group_id), safePathPart(row.profile_id), fileName);
+      if (!fs.existsSync(destination)) {
+        const download = await this.client.storage.from('zerohk-images').download(button.imageStoragePath);
+        if (download.error) throw syncError(download.error, 'No se pudo descargar una imagen sincronizada.');
+        const content = Buffer.from(await download.data.arrayBuffer());
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        const temporary = `${destination}.tmp`; fs.writeFileSync(temporary, content); fs.renameSync(temporary, destination);
+      }
+      row.button_data = { ...button, imagePath: destination };
+    }
+    return rows;
+  }
   rememberRows(rows) { for (const row of rows) this.device.revisions[barKey(row.group_id, row.profile_id, row.button_id)] = row.revision; this.device.knownBars = rows.filter(row => !row.deleted_at).map(row => barKey(row.group_id, row.profile_id, row.button_id)); this.saveDevice(); }
-  async pullRemote() { if (this.syncing) return this.readLocal(); this.syncing = true; try { const rows = await this.remoteRows(); const next = mergeGroupRows(this.readLocal(), rows); this.rememberRows(rows); this.writeLocal(next); return next; } finally { this.syncing = false; } }
+  async pullRemote() { if (this.syncing) return this.readLocal(); this.syncing = true; try { const rows = await this.hydrateRemoteImages(await this.remoteRows()); const next = mergeGroupRows(this.readLocal(), rows); this.rememberRows(rows); this.writeLocal(next); return next; } finally { this.syncing = false; } }
   async pushLocal(payload, { force = false } = {}) {
     if (!this.device.groups.length || this.syncing) return; this.syncing = true;
     try {
@@ -141,7 +190,8 @@ class ZeroHKSyncService {
       for (const profile of payload?.profiles || []) for (const button of profile.buttons || []) {
         const groupId = profileDestination(profile); if (!groupId || !validGroups.has(groupId)) continue;
         const key = barKey(groupId, profile.id, button.id); intended.add(key);
-        const result = await this.client.rpc('zerohk_put_group_bar', { p_device_id: this.device.id, p_group_id: groupId, p_profile_id: profile.id, p_button_id: button.id, p_profile_data: profileMetadata(profile), p_button_data: button, p_expected_revision: this.device.revisions[key] ?? null });
+        const cloudButton = await this.cloudButton(groupId, profile.id, button);
+        const result = await this.client.rpc('zerohk_put_group_bar', { p_device_id: this.device.id, p_group_id: groupId, p_profile_id: profile.id, p_button_id: button.id, p_profile_data: profileMetadata(profile), p_button_data: cloudButton, p_expected_revision: this.device.revisions[key] ?? null });
         if (result.error) throw Object.assign(new Error(result.error.message === 'CONFLICT' ? `Otra PC modificó “${button.label || 'esta barra'}”. Elegí qué versión conservar.` : result.error.message), { code: result.error.message === 'CONFLICT' ? 'SYNC_CONFLICT' : undefined });
         this.device.revisions[key] = result.data.revision;
       }
@@ -150,11 +200,11 @@ class ZeroHKSyncService {
         const result = await this.client.rpc('zerohk_delete_group_bar', { p_device_id: this.device.id, p_group_id: groupId, p_profile_id: profileId, p_button_id: buttonId, p_expected_revision: this.device.revisions[key] });
         if (result.error) throw Object.assign(new Error(result.error.message === 'CONFLICT' ? 'Otra PC modificó una barra que intentaste retirar del grupo.' : result.error.message), { code: result.error.message === 'CONFLICT' ? 'SYNC_CONFLICT' : undefined });
       }
-      this.device.knownBars = [...intended]; this.saveDevice(); this.emit('synced', 'Cambios sincronizados por grupo');
+      this.device.knownBars = [...intended]; this.saveDevice(); this.writeLocal(payload); this.emit('synced', 'Cambios e imágenes sincronizados por grupo');
     } catch (error) { this.emit(error.code === 'SYNC_CONFLICT' ? 'conflict' : 'error', error.message); throw error; } finally { this.syncing = false; }
   }
   subscribe() { if (this.channel) return; this.channel = this.client.channel(`zerohk-groups:${this.device.id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'zerohk_group_bars' }, async payload => { if (payload.new?.updated_by === this.device.id) return; try { const next = await this.pullRemote(); this.emit('remote', 'Cambios recibidos de otro equipo', { state: next }); } catch (error) { this.emit('error', error.message); } }).subscribe(); }
   getStatus() { return { status: this.device.groups.length ? 'synced' : 'local', linked: this.device.groups.length > 0, groups: this.device.groups, detail: this.device.groups.length ? `${this.device.groups.length} grupo${this.device.groups.length === 1 ? '' : 's'} conectado${this.device.groups.length === 1 ? '' : 's'}` : 'Sin grupos · Guardado local', deviceName: this.device.name, legacyProfileIds: this.legacyProfileIds() }; }
 }
 
-module.exports = { ZeroHKSyncService, SUPABASE_URL, syncError, isDeviceIdentityConflict, barKey, buttonDestination, profileDestination, mergeGroupRows, isSharedProfile, isSharedButton, sharedProfileSnapshot, mergeRemoteProfile, preserveLocalProfileAfterRemoteDelete };
+module.exports = { ZeroHKSyncService, SUPABASE_URL, syncError, isDeviceIdentityConflict, imageStorageObjectPath, barKey, buttonDestination, profileDestination, mergeGroupRows, isSharedProfile, isSharedButton, sharedProfileSnapshot, mergeRemoteProfile, preserveLocalProfileAfterRemoteDelete };
